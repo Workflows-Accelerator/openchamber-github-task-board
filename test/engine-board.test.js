@@ -430,7 +430,8 @@ test('a reserved $emit row changes no count, and the fold still names it', () =>
     false,
   );
   assert.ok(renderBoardPage(withEmit).includes('engine step'));
-  assert.ok(renderBoardPage(withEmit).includes('$emit'));
+  // The reserved row is named by what it is, never by its machine key.
+  assert.equal(renderBoardPage(withEmit).includes('$emit'), false);
 });
 
 test('the second shape reads after edges beside blocked_by edges', () => {
@@ -599,10 +600,12 @@ test('an opaque wait member renders as missing instead of throwing', () => {
     sections.primary.some((field) => field.value === 'not reported'),
     false,
   );
-  // The raw hold is still on the page, behind the panel's More disclosure.
-  assert.ok(html.includes('Raw hold'));
-  assert.ok(html.includes('shape changed'));
-  assert.ok(html.includes("summary.textContent = 'More'"));
+  // The raw hold is a machine record with ids in it; it is not dumped into the
+  // sheet at all, so nothing there can be read as an id.
+  assert.equal(html.includes('Raw hold'), false);
+  assert.equal(html.includes('function rawSection'), false);
+  // The panel still carries its More disclosure, with a visible marker.
+  assert.ok(html.includes("mark.className = 'more-mark'"));
 });
 
 // ---------------------------------------------------------------------------
@@ -748,21 +751,16 @@ test('every reserved $ row is folded, so a second tree keeps no $root card', () 
   assert.equal(html.includes('data-key="$root"'), false);
 });
 
-test('the pages escape phase', () => {
-  const phase = '"><script>alert(9)</script>';
+test('the pages escape a hostile task body', () => {
+  const hostile = '"><script>alert(9)</script>';
   const snapshot = snapshotOf({
-    nodes: [node('t1', 'task', 'ready', null)],
-    statuses: [
-      statusOf('t1', 'ready', {
-        phase,
-        slot: 0,
-      }),
-    ],
+    nodes: [node('t1', 'task', 'ready', null, { title: 'Safe title' })],
+    statuses: [statusOf('t1', 'ready', { body: hostile })],
   });
   const model = buildTree(snapshot);
-  assert.equal(model.roots[0].phase, phase);
+  assert.equal(model.roots[0].body, hostile);
   const html = renderBoardPage(model);
-  assert.equal(html.includes(phase), false);
+  assert.equal(html.includes(hostile), false);
   // The inline JSON block cannot be broken out of: `<` is escaped in the data.
   assert.ok(html.includes('\\u003cscript>alert(9)\\u003c/script>'));
 });
@@ -807,17 +805,22 @@ test('capabilities come from the payloads, and the panel reads them', () => {
   });
 
   const fields = detailFields(model.roots[0], model);
-  const value = (label) => fields.find((field) => field.label === label).value;
-  assert.equal(value('Slot'), '0 of 2');
-  assert.equal(value('Runner'), 'runner-1 (slot 3)');
+  const labels = fields.map((field) => field.label);
+  // The capability is recorded, but a runner id is a machine value a person
+  // does not read on the panel.
+  assert.equal(model.capabilities.runner_id, true);
+  assert.equal(labels.includes('Runner'), false);
+  assert.equal(labels.includes('Slot'), false);
+  assert.equal(JSON.stringify(fields).includes('runner-1'), false);
 });
 
 test('provenance is printed from the snapshot, not from a fixture', () => {
   const fixture = fixtureModel();
   assert.equal(fixture.provenance.source_kind, 'fixture');
   const fixtureHtml = renderBoardPage(fixture);
-  assert.ok(fixtureHtml.includes('Fixture capture'));
-  assert.ok(fixtureHtml.includes(readFixtureMeta(fixtures).captured_at));
+  assert.ok(fixtureHtml.includes('saved engine capture'));
+  assert.ok(fixtureHtml.includes(humanMoment(fixture.provenance.read_at)));
+  assert.ok(fixtureHtml.includes(fixture.provenance.engine_commit));
 
   const live = buildTree(
     snapshotOf({
@@ -831,9 +834,12 @@ test('provenance is printed from the snapshot, not from a fixture', () => {
     }),
   );
   const liveHtml = renderListPage(live);
-  assert.ok(liveHtml.includes('Live read'));
-  assert.ok(liveHtml.includes('2026-02-02T00:00:00Z'));
+  assert.ok(liveHtml.includes('live engine'));
   assert.ok(liveHtml.includes('live-1'));
+  // The human moment, never the ISO string or the read's operation trace.
+  assert.ok(liveHtml.includes('2 Feb 2026, 00:00'));
+  assert.equal(liveHtml.includes('2026-02-02T00:00:00Z'), false);
+  assert.equal(liveHtml.includes('<span class="mono">task graph</span>'), false);
   assert.equal(liveHtml.includes('Fixture capture'), false);
 });
 
@@ -905,11 +911,12 @@ test('the committed pages are the Board and List pages of the capture', () => {
     assert.equal(/(src|href)="https?:/.test(html), false, 'no network request');
     assert.ok(html.includes('Where this page came from'));
     assert.ok(html.includes(capture.provenance.engine_commit));
-    // Shape, not a literal: a live read or a fixture capture, dated.
-    assert.match(html, /(Live read|Fixture capture) on <time datetime="[^"]+">/);
-    assert.match(html, /Engine <span class="mono">[^<]+<\/span>, schema \d+\./);
+    // One human sentence naming the source, the day and the release.
+    assert.match(html, /This page was built from a saved engine capture read on \d+ \w+ \d{4}, \d\d:\d\d, using release /);
+    assert.equal(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/.test(html), false, 'no ISO string');
   }
-  assert.ok(list.includes('Showing everything'));
+  assert.equal(list.includes('Showing everything'), false);
+  assert.ok(list.includes('All tasks'));
   assert.equal(capture.total, 6);
   assert.equal(capture.max_depth, 0);
   // Every placed row is in the no-JS list, so the page really carries the tree
@@ -1114,14 +1121,18 @@ test('an unknown state is named Unknown state with the engine string, before scr
   );
   const sections = detailSections(row, model);
   // The state line under the title says Unknown state; the engine string is
-  // only in the data attribute and behind More.
+  // only in the data attribute, never in the panel's copy.
   assert.equal(
     sections.primary.some((field) => field.value === 'mystery'),
     false,
   );
   assert.equal(
-    sections.more.find((field) => field.label === 'Engine state').value,
-    'mystery',
+    sections.more.find((field) => field.label === 'State').value,
+    'Unknown state',
+  );
+  assert.equal(
+    sections.more.some((field) => field.value === 'mystery'),
+    false,
   );
 });
 
@@ -1336,33 +1347,24 @@ test('the detail panel leads with the plain facts and folds the machine record',
   );
   assert.equal(primary('Doing it').value, 'No worker is on it');
   assert.equal(primary('Last change').value, '3 minutes ago');
-  assert.equal(primary('Last change').title, '2026-11-25T13:17:00Z');
+  assert.equal(primary('Last change').title, undefined, 'no ISO tooltip');
   assert.equal(primary('Waiting since').value, '2 minutes ago');
 
-  // The machine record is all there, one disclosure down.
+  // The folded record is human too: no id, key, runner, attempt id, principal,
+  // engine enum or ISO string.
   assert.deepEqual(
     sections.more.map((field) => field.label),
     [
-      'Task id',
-      'Node key',
-      'Engine state',
+      'State',
       'Description',
       'Contract',
       'Conversation',
-      'Phase',
-      'Slot',
-      'Runner',
       'Created',
       'Updated',
       'Attempts',
-      'Attempt id',
-      'Wait reason',
-      'Wait cause',
-      'Wait owner',
-      'Wait opened',
     ],
   );
-  assert.equal(more('Engine state').value, 'waiting');
+  assert.equal(more('State').value, 'Waiting on a verdict');
   // Ruling 2: the unread description and contract are machine facts, so they
   // moved behind More instead of being first-screen empty sections.
   assert.equal(
@@ -1377,11 +1379,9 @@ test('the detail panel leads with the plain facts and folds the machine record',
     more('Conversation').value,
     "The mirror link was not read through this engine's read commands.",
   );
-  assert.equal(more('Slot').value, '0 of 2');
-  assert.equal(more('Runner').value, 'rnr_1 (slot 0)');
-  assert.equal(more('Created').value, '2026-11-25T13:00:00Z');
-  assert.equal(more('Attempt id').value, 'att_1');
-  assert.equal(more('Wait reason').value, 'rejected:condition:check:unit');
+  assert.equal(more('Created').value, '25 Nov 2026, 13:00');
+  assert.equal(more('Updated').value, '25 Nov 2026, 13:17');
+  assert.equal(more('Attempts').value, 'Attempted once');
 
   const html = renderBoardPage(model);
   // The dialog is built on click; no inert <dialog> is shipped.
@@ -1390,6 +1390,11 @@ test('the detail panel leads with the plain facts and folds the machine record',
   const moreFacts = sheetFieldsHtml(sections.more);
   assert.equal(primaryFacts.includes('not reported'), false);
   assert.equal(/tsk_|rest_state|slot \d/.test(primaryFacts), false);
+  assert.equal(
+    /tsk_|att_|person:|\d{4}-\d\d-\d\dT/.test(moreFacts),
+    false,
+    'no id or ISO string in the sheet',
+  );
   for (const field of [...sections.primary, ...sections.more]) {
     const facts = sections.primary.includes(field) ? primaryFacts : moreFacts;
     assert.ok(
@@ -1399,13 +1404,13 @@ test('the detail panel leads with the plain facts and folds the machine record',
   }
   assert.ok(html.includes('aria-labelledby'));
   assert.ok(html.includes('Close details'));
-  assert.ok(html.includes("summary.textContent = 'More'"));
+  assert.ok(html.includes("mark.className = 'more-mark'"));
   assert.ok(html.includes('<details class="provenance">'));
   assert.equal(/<details class="provenance" open/.test(html), false);
   assert.ok(html.includes('Where this page came from'));
-  // The raw hold stays one disclosure down.
-  assert.ok(html.includes('Raw wait'));
-  assert.ok(html.includes('settle_rejected'));
+  // The raw wait/hold JSON is not on the sheet at all.
+  assert.equal(html.includes('Raw wait'), false);
+  assert.equal(html.includes('settle_rejected'), false);
   assert.ok(html.includes('Check the unit tests'));
   assert.ok(html.includes("event.key === 'Escape'"));
   assert.ok(html.includes("event.key !== 'Tab'"));
@@ -1436,7 +1441,7 @@ test('a source with no revision or read time is unknown, never Live read', () =>
       ),
     ),
   ]) {
-    assert.ok(html.includes('Unknown source'));
+    assert.ok(html.includes('did not record which engine release served it'));
     assert.equal(html.includes('Live read'), false);
     assert.equal(html.includes('Fixture capture'), false);
   }
@@ -2098,7 +2103,7 @@ test('human timestamps say minutes, yesterday, a day, and a year only when it di
   assert.equal(humanMoment('2026-11-25T12:00:00Z'), '25 Nov 2026, 12:00');
 });
 
-test('the on-page timestamp carries the exact ISO value in its title, never as text', () => {
+test('a page moment is relative and carries no ISO string, even in a tooltip', () => {
   const model = buildTree(
     snapshotOf({
       prov: provenance({ read_at: '2026-11-25T12:00:00Z' }),
@@ -2114,10 +2119,9 @@ test('the on-page timestamp carries the exact ISO value in its title, never as t
   const sections = detailSections(model.roots[0], model);
   const lastChange = sections.primary.find((field) => field.label === 'Last change');
   assert.equal(lastChange.value, '4 minutes ago');
-  assert.equal(lastChange.title, '2026-11-25T11:56:00Z');
+  assert.equal(lastChange.title, undefined);
   const facts = sheetFieldsHtml(sections.primary);
-  assert.equal(/<dd[^>]*>[^<]*2026-11-25T11:56:00Z/.test(facts), false);
-  assert.ok(facts.includes('title="2026-11-25T11:56:00Z"'));
+  assert.equal(/2026-11-25T11:56:00Z/.test(facts), false);
 });
 
 test('the header counts are the lanes, split by running and ready', () => {
@@ -2139,7 +2143,7 @@ test('the provenance details is closed and the reading surface carries no ISO te
   const html = renderBoardPage(fixtureModel());
   assert.ok(html.includes('<details class="provenance">'));
   assert.equal(/<details class="provenance"[^>]*\sopen/.test(html), false);
-  assert.ok(html.includes('<summary>Where this page came from</summary>'));
+  assert.ok(html.includes('<summary><span class="prov-mark" aria-hidden="true"></span>Where this page came from</summary>'));
   // The exact value exists, but only as a datetime/title attribute.
   assert.equal(
     (html.match(/>[^<]*\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ[^<]*</g) ?? []).length,
@@ -2196,12 +2200,13 @@ test('the document title follows the default scope', () => {
   );
   assert.ok(
     renderListPage(model).includes(
-      '<title>Build the engine · Engine board — everything</title>',
+      '<title>Build the engine · Engine board</title>',
     ),
   );
   // The inline script rewrites it when the hash changes.
   const html = renderBoardPage(model);
-  assert.ok(html.includes("var suffix = page === 'list' ? 'Engine board — everything' : 'Engine board'"));
+  assert.ok(html.includes("var suffix = 'Engine board'"));
+  assert.ok(html.includes("scope === null ? 'All tasks' : titleOf(scope)"));
   assert.ok(html.includes('document.title = name + \' · \' + suffix'));
 });
 
@@ -2362,9 +2367,13 @@ test('each contract condition kind reads in plain words', () => {
     'A condition this page cannot describe',
   ]);
   const more = detailSections(model.roots[0], model).more;
-  const raw = more.find((field) => field.label === 'Contract conditions');
-  assert.ok(raw, 'More carries the raw condition kinds');
-  assert.ok(raw.value.includes('mystery'), raw.value);
+  // The plain lines are the only place a contract condition is described; the
+  // engine's raw kind is not printed in More.
+  assert.equal(
+    more.some((field) => field.label === 'Contract conditions'),
+    false,
+  );
+  assert.equal(renderBoardPage(model).includes('mystery'), false);
 });
 
 test('an unreadable contract says so instead of showing an empty list', () => {
@@ -2418,17 +2427,24 @@ test('the history says how many attempts and how the last one ended', () => {
     'Attempted twice.',
     'The last attempt failed.',
     // The engine's `exit 1:` prefix is a machine shape; the reason is the
-    // fact a reader needs, and the raw string stays in More.
+    // fact a reader needs, and the raw string is not printed.
     'It stopped with an error: the lock was still held.',
-    'The last attempt was attested by person:local.',
-    'It was approved by person:lead.',
+    // A principal is an id; the sentence keeps the fact that a person did it.
+    'The last attempt was attested by a person.',
+    'A person approved it.',
   ]);
   const more = detailSections(model.roots[0], model).more;
-  const raw = more.find((field) => field.label === 'End evidence');
-  assert.equal(raw.value, 'exit 1: the lock was still held');
+  assert.equal(
+    more.some((field) => field.label === 'End evidence'),
+    false,
+  );
+  assert.equal(
+    more.some((field) => field.value.includes('person:')),
+    false,
+  );
   const render = renderBoardPage(model);
   assert.ok(render.includes("sectionNode('What has happened', 'sheet-history')"));
-  // The machine enums are folded into More, not the history sentence.
+  // The machine enums are not on the history surface.
   assert.equal(
     historyLines(model.roots[0]).some((line) => line.includes('end_reason')),
     false,
@@ -2711,7 +2727,7 @@ test('an empty section is not drawn, and its machine fact moves to More', () => 
   const contract = quietSections.more.find((field) => field.label === 'Contract');
   assert.equal(contract.value, "This task's contract pins no conditions.");
   const attempts = quietSections.more.find((field) => field.label === 'Attempts');
-  assert.equal(attempts.value, '0 runs');
+  assert.equal(attempts.value, 'Not attempted');
   assert.equal(
     quietSections.more.some((field) => field.label === 'Description'),
     false,
@@ -2936,4 +2952,143 @@ test('a missing snapshot exits non-zero, names the path, and writes nothing', ()
   assert.equal(run.stdout, '', 'nothing claims a page was written');
   assert.equal(existsSync(out), false, 'no output directory is created');
   assert.equal(existsSync(join(out, 'index.html')), false);
+});
+
+// ------------------------------------------------------- round 25 regressions
+// Every defect the reviewer saw gets a check that fails if it returns.
+
+const round25Model = () =>
+  buildTree(
+    snapshotOf({
+      prov: provenance({
+        source_kind: 'live',
+        read_at: '2026-11-27T18:20:00Z',
+        engine_commit: '2367af4',
+      }),
+      nodes: [
+        node('r', '$root', 'ready', null),
+        node('hello', 'hello', 'draft', 'r', {
+          title: 'Say hello to the board',
+        }),
+      ],
+      rootTaskId: 'r',
+      statuses: [
+        statusOf('hello', 'draft', {
+          title: 'Say hello to the board',
+          body: 'Say hello to the board\n\n> 2026-11-27T18:23:08.850460Z — person:owner\n\ninstalled on this machine',
+        }),
+      ],
+    }),
+  );
+
+test('defect 1: the page reads notice and refusal from the query and strips it', () => {
+  const html = renderBoardPage(round25Model(), { served: true });
+  assert.ok(html.includes('function readPageLine'), 'the page reads its own line');
+  assert.ok(html.includes("searchParams.get('notice')"));
+  assert.ok(html.includes("searchParams.get('refusal')"));
+  assert.ok(html.includes("searchParams.delete('notice')"));
+  assert.ok(html.includes("searchParams.delete('refusal')"));
+  assert.ok(html.includes('history.replaceState'), 'a refresh does not repeat it');
+  assert.ok(
+    html.includes('<span class="page-line-text">'),
+    'the frozen engine seam is unchanged',
+  );
+});
+
+test('defect 2: the whole card is one focusable target', () => {
+  const html = renderBoardPage(round25Model());
+  assert.ok(html.includes("open.className = 'card-open'"));
+  assert.ok(html.includes('function openSheet'));
+  assert.match(html, /\.card-open \{[^}]*position: absolute; inset: 0/);
+  assert.match(html, /\.card-open:focus-visible/);
+  assert.match(html, /\.card \{[^}]*cursor: pointer/);
+  // A leaf's title is text; the overlay, not the title, is the control.
+  assert.ok(html.includes("enter = document.createElement('span')"));
+});
+
+test('defect 3: the add field clips its text and cannot cover the button', () => {
+  const html = renderBoardPage(round25Model(), { served: true });
+  assert.match(html, /\.add-line input \{[^}]*overflow: hidden; text-overflow: ellipsis/);
+  assert.match(html, /\.add-line input \{[^}]*min-width: 0/);
+  assert.match(html, /\.add-line \.add-row \{[^}]*display: flex/);
+});
+
+test('defect 4: a title takes the card width instead of a 153 px column', () => {
+  const html = renderBoardPage(round25Model());
+  assert.match(html, /\.card-title \.enter \{[^}]*display: block; width: 100%/);
+  assert.match(html, /\.card-title \{[^}]*width: 100%/);
+});
+
+test('defect 5: the phone list is one line per row', () => {
+  const html = renderListPage(round25Model());
+  assert.ok(html.includes('@media (max-width: 600px)'));
+  assert.match(html, /@media \(max-width: 600px\) \{\s*\.node-row \{[^}]*flex-wrap: nowrap/);
+  assert.match(html, /\.row-state \{[^}]*margin-left: auto/);
+  assert.equal(/\.row-state \{ flex: 0 0 100%/.test(html), false);
+});
+
+test('defect 6: provenance is one human sentence consistent with health', () => {
+  const html = renderListPage(round25Model());
+  const fold = /<details class="provenance">([\s\S]*?)<\/details>/.exec(html);
+  assert.ok(fold, 'the provenance fold exists');
+  assert.ok(fold[1].includes('from the live engine on 27 Nov 2026, 18:20, using release 2367af4'));
+  assert.equal(fold[1].includes('tsk_'), false);
+  assert.equal(fold[1].includes('serve:'), false);
+  assert.equal(fold[1].includes('Not reached'), false);
+  assert.equal(/task graph<\/span>|task status<\/span>/.test(fold[1]), false);
+});
+
+test('defect 7: the sheet carries no id and no ISO string', () => {
+  const model = round25Model();
+  const row = flattenTree(model.roots).find((candidate) => candidate.node_key === 'hello');
+  const facts = sheetFieldsHtml(detailSections(row, model).more);
+  assert.equal(/tsk_|att_|rnr_|person:|\d{4}-\d\d-\d\dT/.test(facts), false);
+  assert.equal(facts.includes('Engine state'), false);
+  assert.ok(facts.includes('Draft'));
+});
+
+test('defect 8: both disclosures carry a marker and a pointer', () => {
+  const html = renderBoardPage(round25Model());
+  assert.ok(html.includes('<span class="prov-mark" aria-hidden="true"></span>'));
+  assert.ok(html.includes("mark.className = 'more-mark'"));
+  assert.match(html, /\.provenance summary, \.sheet-more summary \{[^}]*cursor: pointer/);
+});
+
+test('defect 9: the page uses no engine words', () => {
+  const model = round25Model();
+  const html = renderBoardPage(model);
+  const list = renderListPage(model);
+  for (const bad of ['All work', 'The whole tree', 'Showing everything', ', 1 level']) {
+    assert.equal(html.includes(bad), false, `board still says ${bad}`);
+    assert.equal(list.includes(bad), false, `list still says ${bad}`);
+  }
+  assert.ok(html.includes('All tasks'));
+  assert.ok(list.includes('All tasks'));
+});
+
+test('defect 10: a description does not repeat its own title or machine trace', () => {
+  const model = round25Model();
+  const row = flattenTree(model.roots).find((candidate) => candidate.node_key === 'hello');
+  assert.deepEqual(detailSections(row, model).body.paragraphs, ['installed on this machine']);
+});
+
+test('defect 11: the refusal sentence and Dismiss have a boundary', () => {
+  const html = renderBoardPage(round25Model(), { served: true, refusal: 'Two at most.' });
+  assert.match(html, /<span class="page-line-text">Two at most\.<\/span>\s+<a href="\/">Dismiss<\/a>/);
+  assert.equal(html.includes('Two at most.</span><a'), false);
+});
+
+test('defect 12: adding a task is a labelled action, not a search bar', () => {
+  const html = renderBoardPage(round25Model(), { served: true });
+  assert.ok(html.includes('<label class="add-label" for="add-task-title">Add a task</label>'));
+  assert.ok(html.includes('placeholder="What needs doing?"'));
+  assert.ok(html.includes('>Add task</button>'));
+  assert.match(html, /\.add-line \.add-row \{[^}]*max-width: 34rem/);
+});
+
+test('defect 13: a title without script is text, not a dead button', () => {
+  const html = renderListPage(round25Model());
+  assert.equal(/<button class="enter"/.test(html), false);
+  assert.ok(html.includes('<span class="enter">Say hello to the board</span>'));
+  assert.ok(html.includes('html.js .node-main .enter'));
 });

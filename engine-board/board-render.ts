@@ -412,6 +412,12 @@ export function bodyParagraphs(text: string | null): string[] {
     .filter((paragraph) => paragraph !== '');
 }
 
+// The engine stores a note's date and principal as a blockquote line above the
+// note itself: `> 2026-11-27T18:23:08Z — person:owner`. That is machine trace,
+// not the reader's words, and it carries an id. The description keeps the note
+// and drops the trace.
+const NOTE_TRACE = /^>\s*\d{4}-\d{2}-\d{2}T\S*\s+—\s+/;
+
 export function bodyContent(row: TreeRow): BodyContent {
   if (!row.body_read) {
     return { state: 'not-read', paragraphs: [] };
@@ -419,7 +425,14 @@ export function bodyContent(row: TreeRow): BodyContent {
   if (row.body === null) {
     return { state: 'unread', paragraphs: [] };
   }
-  const paragraphs = bodyParagraphs(row.body);
+  const title = row.title === null ? null : row.title.trim();
+  const paragraphs = bodyParagraphs(row.body).filter((paragraph, index) => {
+    // The first paragraph is often the title the sheet already shows above it.
+    if (index === 0 && title !== null && paragraph.trim() === title) {
+      return false;
+    }
+    return !NOTE_TRACE.test(paragraph);
+  });
   return paragraphs.length === 0
     ? { state: 'empty', paragraphs: [] }
     : { state: 'ok', paragraphs };
@@ -521,11 +534,13 @@ export function historyLines(row: TreeRow): string[] {
   if (last.outcome !== null && last.outcome !== last.end_reason) {
     lines.push(`Its recorded verdict was ${last.outcome}.`);
   }
+  // A principal is a machine id (`person:local`). The sentence keeps the fact
+  // that a person attested or approved it and leaves the id behind the page.
   if (last.attested_by !== null) {
-    lines.push(`The last attempt was attested by ${last.attested_by}.`);
+    lines.push('The last attempt was attested by a person.');
   }
   if (last.approved_by !== null) {
-    lines.push(`It was approved by ${last.approved_by}.`);
+    lines.push('A person approved it.');
   }
   return lines;
 }
@@ -604,10 +619,11 @@ export function detailSections(
     primary.push({ label: 'Doing it', value: 'No worker is on it' });
   }
   if (row.updated_at !== null) {
+    // A relative moment is the whole fact; the ISO string behind it would be a
+    // machine value a person can still reveal by hovering, so it is not here.
     primary.push({
       label: 'Last change',
       value: humanTime(row.updated_at, now),
-      title: row.updated_at,
     });
   }
   const waitOpened = row.wait === null ? '' : readable(row.wait.opened_at);
@@ -615,15 +631,15 @@ export function detailSections(
     primary.push({
       label: 'Waiting since',
       value: humanTime(waitOpened, now),
-      title: waitOpened,
     });
   }
 
-  const limit = row.slot_limit ?? model.slot_limit;
+  // More is not a field dump either. Every value a person reads is in their
+  // words: no task id, node key, runner id, attempt id or principal, no engine
+  // enum and no ISO string. The exact machine record stays in the page's data
+  // block, where a developer can read it without putting ids on the panel.
   const more: DetailField[] = [
-    { label: 'Task id', value: row.task_id, mono: true },
-    { label: 'Node key', value: row.node_key, mono: true },
-    { label: 'Engine state', value: row.rest_state, mono: true },
+    { label: 'State', value: stateWord(row.rest_state) },
   ];
   // Ruling 2: an empty section is not drawn. The machine fact behind it moves
   // here; a section with no fact at all is not on the page anywhere.
@@ -660,118 +676,37 @@ export function detailSections(
         "The mirror link was not read through this engine's read commands.",
     });
   }
-  if (row.phase !== null) {
-    more.push({ label: 'Phase', value: row.phase, mono: true });
+  const created = row.created_at === null ? '' : humanMoment(row.created_at);
+  if (created !== '') {
+    more.push({ label: 'Created', value: created });
   }
-  if (row.slot !== null) {
-    more.push({
-      label: 'Slot',
-      value:
-        limit === null ? String(row.slot) : `${row.slot} of ${limit}`,
-      mono: true,
-    });
+  const updated = row.updated_at === null ? '' : humanMoment(row.updated_at);
+  if (updated !== '') {
+    more.push({ label: 'Updated', value: updated });
   }
-  if (row.runner_id !== null) {
-    more.push({
-      label: 'Runner',
-      value: `${row.runner_id}${
-        row.runner_slot === null ? '' : ` (slot ${row.runner_slot})`
-      }`,
-      mono: true,
-    });
-  }
-  // Inside More the exact machine value is the point, so the ISO string is
-  // printed as it came rather than formatted a second time.
-  if (row.created_at !== null) {
-    more.push({ label: 'Created', value: row.created_at, mono: true });
-  }
-  if (row.updated_at !== null) {
-    more.push({ label: 'Updated', value: row.updated_at, mono: true });
-  }
-  if (row.archived_at !== null) {
-    more.push({ label: 'Archived', value: row.archived_at, mono: true });
-  }
-  if (row.conditions_read && row.conditions.length > 0) {
-    more.push({
-      label: 'Contract conditions',
-      value: row.conditions.map((condition) => condition.kind).join(', '),
-      mono: true,
-    });
+  const archivedAt = row.archived_at === null ? '' : humanMoment(row.archived_at);
+  if (archivedAt !== '') {
+    more.push({ label: 'Archived', value: archivedAt });
   }
   if (row.attempts.length > 0) {
-    const last = row.attempts[row.attempts.length - 1];
     more.push({
       label: 'Attempts',
-      value: `${row.attempts.length} ${
-        row.attempts.length === 1 ? 'run' : 'runs'
-      }${last === undefined ? '' : `; last ${last.end_reason ?? last.outcome ?? 'ended'}`}`,
+      value: attemptCount(row.attempts.length).replace(/\.$/, ''),
     });
-    if (last?.attempt_id) {
-      more.push({ label: 'Attempt id', value: last.attempt_id, mono: true });
-    }
-    if (last?.ordinal !== null && last?.ordinal !== undefined) {
-      more.push({
-        label: 'Attempt number',
-        value: String(last.ordinal),
-        mono: true,
-      });
-    }
-    if (last?.end_evidence) {
-      more.push({
-        label: 'End evidence',
-        value: last.end_evidence,
-        mono: true,
-      });
-    }
-    if (last?.outcome) {
-      more.push({ label: 'Outcome', value: last.outcome, mono: true });
-    }
-    if (last?.principal) {
-      more.push({ label: 'Principal', value: last.principal, mono: true });
-    }
-    if (last?.attested_by) {
-      more.push({
-        label: 'Attested by',
-        value: last.attested_by,
-        mono: true,
-      });
-    }
-    if (last?.approved_by) {
-      more.push({
-        label: 'Approved by',
-        value: last.approved_by,
-        mono: true,
-      });
-    }
   } else {
     // No attempt section is drawn; the zero or the read limit is the machine
     // value, so it belongs here rather than as "Not attempted yet." on the
     // first screen.
     more.push({
       label: 'Attempts',
-      value: row.status_missing ? 'Not read' : '0 runs',
+      value: row.status_missing ? 'Not read' : 'Not attempted',
     });
   }
+  // A wait's reason, cause, owner and the attempt that opened it are engine
+  // names. The first screen and the notes already say what the reader can act
+  // on; the ids do not follow onto the panel.
   const wait = row.wait;
-  let waitOpenedRaw = '';
-  if (wait !== null) {
-    const reason = readable(wait.reason);
-    const cause = readable(wait.cause);
-    const owner = readable(wait.owner);
-    waitOpenedRaw = readable(wait.opened_at);
-    if (reason) {
-      more.push({ label: 'Wait reason', value: reason, mono: true });
-    }
-    if (cause) {
-      more.push({ label: 'Wait cause', value: cause, mono: true });
-    }
-    if (owner) {
-      more.push({ label: 'Wait owner', value: owner, mono: true });
-    }
-    if (waitOpenedRaw) {
-      more.push({ label: 'Wait opened', value: waitOpenedRaw, mono: true });
-    }
-  }
+  const waitOpenedRaw = wait === null ? '' : readable(wait.opened_at);
 
   const notes: string[] = [];
   if (row.status_missing) {
@@ -893,66 +828,33 @@ function defectBlock(model: TreeModel): string {
 
 function provenanceBlock(model: TreeModel): string {
   const provenance = model.provenance;
-  const label = sourceLabel(provenance);
-  const known = label !== 'Unknown source';
+  const known = sourceLabel(provenance) !== 'Unknown source';
   const read = known ? humanMoment(provenance.read_at) : '';
-  const commands =
-    provenance.operations.length > 0
-      ? provenance.operations
-          .map((operation) => `<span class="mono">${esc(operation)}</span>`)
-          .join(', ')
-      : '';
-  const portOnly =
-    provenance.port_only_steps.length > 0
-      ? `<p>Fixture steps: ${provenance.port_only_steps
-          .map((step) => `<span class="mono">${esc(step)}</span>`)
-          .join(', ')}</p>`
-      : '';
-  const unobserved =
-    provenance.unobserved_states.length > 0
-      ? `<p>Not reached in this read: ${provenance.unobserved_states
-          .map((state) => esc(stateWord(state).toLowerCase()))
-          .join(', ')}.</p>`
-      : '';
+  // One sentence in a person's words: what was read, when, and from which
+  // release. The read's operation strings and unreached lanes are machine
+  // traces that name a tree id; they are not printed.
+  const sentence = !known
+    ? "This page read the project, its task graph and every task's status, but it did not record which engine release served it."
+    : provenance.source_kind === 'fixture'
+      ? `This page was built from a saved engine capture read on ${read}, using release ${provenance.engine_commit}.`
+      : `This page read the project, its task graph and every task's status from the live engine on ${read}, using release ${provenance.engine_commit}.`;
   const stepCount = model.engine_steps.reduce(
     (sum, step) => sum + step.count,
     0,
   );
   const engineSteps =
     stepCount > 0
-      ? `<p>Built from a playbook manifest: ${plural(
-          stepCount,
-          'engine step',
-        )} (${model.engine_steps
-          .map(
-            (step) =>
-              `<span class="mono">${esc(step.node_key)}</span>${
-                step.count > 1 ? ` × ${step.count}` : ''
-              }`,
-          )
-          .join(', ')}) ${stepCount === 1 ? 'is' : 'are'} created with the tree, not work, and the lanes and counts leave ${
+      ? `<p>${plural(stepCount, 'engine step')} ${
+          stepCount === 1 ? 'is' : 'are'
+        } part of the tree itself, not work, so the lanes and counts leave ${
           stepCount === 1 ? 'it' : 'them'
         } out.</p>`
       : '';
   return `<footer class="foot">
   <details class="provenance">
-    <summary>Where this page came from</summary>
-    <p>${esc(label)}${
-      read
-        ? ` on <time datetime="${esc(provenance.read_at)}">${esc(read)}</time>`
-        : ''
-    }.</p>
-    ${
-      known
-        ? `<p>Engine <span class="mono">${esc(
-            provenance.engine_commit,
-          )}</span>, schema ${provenance.schema_revision}.</p>`
-        : ''
-    }
-    ${commands ? `<p>Read with: ${commands}</p>` : ''}
+    <summary><span class="prov-mark" aria-hidden="true"></span>Where this page came from</summary>
+    <p>${esc(sentence)}</p>
     ${engineSteps}
-    ${portOnly}
-    ${unobserved}
   </details>
 </footer>`;
 }
@@ -1093,8 +995,6 @@ export interface BoardRowData {
   primary: DetailField[];
   more: DetailField[];
   notes: string[];
-  wait: unknown;
-  hold: unknown;
   // The same phrase the panel's Inside field prints, so the card's counts
   // button and the panel cannot disagree. Present only for a row that has
   // children, because only a container draws the line.
@@ -1158,8 +1058,6 @@ export function boardData(
       primary: sections.primary,
       more: sections.more,
       notes: sections.notes,
-      wait: row.wait,
-      hold: row.hold,
     };
     // Only the exceptional values take bytes in the page: a row with no
     // children draws no counts line, and a title that was read needs no flag.
@@ -1199,9 +1097,10 @@ function pageTitleOf(
   view: BoardView,
   defaultKey: string | null,
 ): string {
-  const word = view === 'list' ? 'Engine board — everything' : 'Engine board';
   const row = findRowByKey(model.roots, defaultKey);
-  return row === null ? word : `${titleOf(row)} · ${word}`;
+  return row === null
+    ? 'All tasks · Engine board'
+    : `${titleOf(row)} · Engine board`;
 }
 
 function containedText(contained: {
@@ -1307,9 +1206,10 @@ function listRow(
                 view,
                 row.node_key,
               )}" data-scope-link="${view}">${titleHtml(row)}</a>`
-            : `<button class="enter" type="button" data-dialog="${esc(
-                dialogId(row),
-              )}">${titleHtml(row)}</button>`
+            : // Without script this title is text. The row's own data-dialog is
+              // wired by the script, so a leaf title never promises a click the
+              // page cannot keep.
+              `<span class="enter">${titleHtml(row)}</span>`
         }
         ${hasChildren
           ? `<button type="button" class="row-count" data-dialog="${esc(
@@ -1350,14 +1250,10 @@ function listRow(
 function listBody(model: TreeModel, view: BoardView): string {
   const p = progress(model.roots);
   const rows = byId(model);
-  const levels = model.max_depth + 1;
   return `<header class="list-head">
     <div>
-      <h1>The whole tree</h1>
-      <p class="list-bar"><strong>Showing everything</strong><span>·</span><span>${plural(
-        p.total,
-        'task',
-      )}, ${plural(levels, 'level')}</span><span>·</span><span>${progressText(p)}</span></p>
+      <h1>All tasks</h1>
+      <p class="list-bar"><strong>${plural(p.total, 'task')}</strong><span>·</span><span>${progressText(p)}</span></p>
     </div>
   </header>
   <ul class="tree">${model.roots
@@ -1521,14 +1417,28 @@ a { color: inherit; }
 }
 .lane-cards { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
 .card {
-  padding: 12px 13px; background: var(--surface);
+  position: relative; padding: 12px 13px; background: var(--surface);
   border: 1px solid var(--line); border-radius: 12px;
   box-shadow: 0 1px 2px rgba(23, 33, 28, 0.04);
+  cursor: pointer;
 }
-.card-title { font-size: 0.94rem; font-weight: 700; line-height: 1.32; }
+/* One focusable target covers the whole card, so a click anywhere and Enter
+   both open the same detail. The title link (a container) sits above it. */
+.card-open {
+  position: absolute; inset: 0; z-index: 1;
+  width: 100%; height: 100%; margin: 0; padding: 0;
+  border: 0; border-radius: inherit; background: none;
+  color: inherit; font: inherit; cursor: pointer;
+}
+.card-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card > *:not(.card-open) { position: relative; z-index: 2; pointer-events: none; }
+.card a.enter, .card .row-count { pointer-events: auto; }
+.card-title {
+  width: 100%; font-size: 0.94rem; font-weight: 700; line-height: 1.32;
+}
 .card-title .enter {
-  display: inline; padding: 0; border: 0; background: none; color: inherit;
-  font: inherit; text-align: left; text-decoration: none;
+  display: block; width: 100%; padding: 0; border: 0; background: none;
+  color: inherit; font: inherit; text-align: left; text-decoration: none;
   overflow-wrap: anywhere; cursor: pointer;
 }
 .card-title .enter:hover, .card-title .enter:focus-visible {
@@ -1597,9 +1507,13 @@ a { color: inherit; }
   display: block; width: 100%;
   padding: 0; border: 0; background: none; color: inherit; font: inherit;
   font-size: 1rem; font-weight: 700; line-height: 1.35; text-align: left;
-  text-decoration: none; overflow-wrap: anywhere; cursor: pointer;
+  text-decoration: none; overflow-wrap: anywhere;
 }
-.node-main .enter:hover, .node-main .enter:focus-visible {
+/* Without script a leaf title is text, so it must not look like a link. With
+   script the whole row opens the panel, and the pointer says so. */
+a.enter, html.js .node-main .enter, html.js .node-row { cursor: pointer; }
+.node-main a.enter:hover, .node-main a.enter:focus-visible,
+html.js .node-main .enter:hover {
   color: var(--accent); text-decoration: underline; text-underline-offset: 0.16em;
 }
 .node-row.is-leaf .enter { font-weight: 400; font-size: 0.96rem; }
@@ -1640,11 +1554,26 @@ a { color: inherit; }
   margin-top: 48px; padding-top: 14px; border-top: 1px solid var(--line);
   color: var(--muted); font-size: 0.76rem; line-height: 1.6;
 }
-.provenance summary {
+.provenance summary, .sheet-more summary {
+  display: inline-flex; align-items: center; gap: 7px;
   cursor: pointer; color: var(--muted); font-size: 0.78rem;
+  list-style: none;
 }
-.provenance summary:hover, .provenance summary:focus-visible {
+.provenance summary::-webkit-details-marker,
+.sheet-more summary::-webkit-details-marker { display: none; }
+.provenance summary:hover, .provenance summary:focus-visible,
+.sheet-more summary:hover, .sheet-more summary:focus-visible {
   color: var(--accent);
+}
+.prov-mark, .more-mark {
+  width: 0; height: 0; flex: none;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform 120ms ease;
+}
+.provenance[open] .prov-mark, .sheet-more[open] .more-mark {
+  transform: rotate(90deg);
 }
 .provenance[open] summary { margin-bottom: 8px; }
 .provenance p { margin: 3px 0; }
@@ -1672,10 +1601,16 @@ a { color: inherit; }
 .sheet:not([open]) { display: none; }
 .sheet::backdrop { background: transparent; }
 .sheet-inner {
-  flex: 1 1 auto; min-height: 0; max-height: 92vh; overflow: auto;
-  background: var(--surface); border-radius: inherit; padding: 20px 22px 24px;
+  flex: 1 1 auto; min-height: 0; overflow: auto;
+  background: var(--surface); border-radius: 0 0 14px 14px; padding: 14px 22px 24px;
 }
-.sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+/* The header is outside the scrolling area, so Close stays on screen however
+   far the machine record is scrolled. */
+.sheet-head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 16px; flex: none; padding: 20px 22px 0;
+  background: var(--surface); border-radius: 14px 14px 0 0;
+}
 .sheet-head h2 {
   font-family: var(--serif); font-weight: 400; font-size: 1.35rem;
   line-height: 1.2; overflow-wrap: anywhere;
@@ -1773,12 +1708,27 @@ a { color: inherit; }
   .lane { margin-bottom: 6px; }
   .lane-head { display: none; }
   .card-state { display: flex; }
-  .node-row { flex-wrap: wrap; }
-  /* The phone target grows to 40 px; the glyph stays the same size. The
-     spacer grows with it so a leaf title lines up under a parent title. */
-  .disclosure, .disclosure-spacer { flex: 0 0 40px; width: 40px; height: 40px; }
-  .row-state { flex: 0 0 100%; margin-left: 0; margin-top: 2px; }
   .fact dt { flex-basis: 6rem; }
+}
+/* The list at phone width is one line per row: the title and its state share
+   a line, and the title starts at the row's own edge rather than in a second
+   column below it. */
+@media (max-width: 600px) {
+  .node-row {
+    flex-wrap: nowrap; align-items: center; gap: 8px;
+    padding: 9px 0; border-bottom: 1px solid var(--line);
+  }
+  .tree li:last-child > .node-row { border-bottom: 0; }
+  .disclosure, .disclosure-spacer { flex: 0 0 40px; width: 40px; height: 40px; }
+  .node-main .enter {
+    display: inline-block; width: auto; max-width: 100%;
+    vertical-align: middle; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+    font-size: 1rem;
+  }
+  .row-state { flex: none; margin-top: 0; margin-left: auto; font-size: 0.8rem; }
+  .tree ul.children { margin-left: 4px; padding-left: 12px; }
+  .row-count { display: inline; margin-top: 0; margin-left: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
@@ -1808,14 +1758,24 @@ const AUTHORING_CSS = `
 /* The same sentence inside the dialog that raised it, above its actions. The
    modal's top layer puts it over the scrim, so it cannot be covered. */
 .sheet-line { margin: 12px 0 0; }
-/* Adding a task is the page's primary action, so it is the one filled control
-   on the page rather than a debug field beside the title. */
-.add-line { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; }
+/* Adding a task is the page's primary action. It is a small labelled form, not
+   a search bar: the label names it, the row keeps a reading width and the
+   button says what it does. */
+.add-line { margin: 0 0 16px; }
+.add-line .add-label {
+  display: block; margin-bottom: 6px; color: var(--muted);
+  font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.add-line .add-row {
+  display: flex; align-items: center; gap: 8px; max-width: 34rem;
+}
 .add-line input {
   flex: 1 1 auto; min-width: 0; padding: 8px 12px;
   border: 1px solid var(--line-strong); border-radius: 10px;
   background: var(--surface); color: var(--ink);
   font: inherit; font-size: 0.95rem;
+  overflow: hidden; text-overflow: ellipsis;
 }
 .add-line input::placeholder { color: var(--faint); }
 .add-line button {
@@ -1953,6 +1913,27 @@ const AUTHORING_SCRIPT = `
     line.classList.remove('is-refusal');
   }
 
+  // A form post redirects with the sentence in the query. Read it once, paint
+  // the same line a refusal uses, then remove the parameter so a refresh does
+  // not repeat an old success. The no-JS page keeps the server's own span.
+  function readPageLine() {
+    var line = document.getElementById('page-line');
+    if (!line || typeof URL !== 'function') return;
+    var url = new URL(location.href);
+    var refusal = url.searchParams.get('refusal') || '';
+    var message = refusal || url.searchParams.get('notice') || '';
+    if (message === '') return;
+    setLine(line, message, refusal !== '');
+    url.searchParams.delete('notice');
+    url.searchParams.delete('refusal');
+    var next = url.pathname + url.search + url.hash;
+    try {
+      history.replaceState(null, '', next);
+    } catch (error) {
+      // An engine without replaceState keeps the address; the line still shows.
+    }
+  }
+
   // Serve v1.2: a refusal raised from a dialog appears in that dialog too,
   // above its actions. The dialog lives in the top layer, so the scrim cannot
   // cover the sentence. If the markup somehow lost the top line, one is made
@@ -2031,6 +2012,7 @@ const AUTHORING_SCRIPT = `
   // address, which keeps the view and the scope.
   function wireAuthoring() {
     if (!SERVED) return;
+    readPageLine();
     document.addEventListener('submit', function (event) {
       var form = event.target;
       if (!form || form.tagName !== 'FORM' || !form.hasAttribute('data-post')) {
@@ -2232,12 +2214,12 @@ ${served ? AUTHORING_SCRIPT : ''}
       item.appendChild(anchor);
     }
     if (scope === null) {
-      current('All work');
+      current('All tasks');
     } else {
       var home = entry();
       var homeLink = document.createElement('a');
       homeLink.href = '#board';
-      homeLink.textContent = 'All work';
+      homeLink.textContent = 'All tasks';
       home.appendChild(homeLink);
       var chain = [];
       var parent = scope.getAttribute('data-parent');
@@ -2267,7 +2249,7 @@ ${served ? AUTHORING_SCRIPT : ''}
     main.className = 'scope-main';
     var heading = document.createElement('h1');
     if (scope === null) {
-      heading.textContent = 'All work';
+      heading.textContent = 'All tasks';
     } else {
       appendTitle(heading, scope);
     }
@@ -2351,9 +2333,20 @@ ${served ? AUTHORING_SCRIPT : ''}
     var card = document.createElement('article');
     card.className = 'card';
     card.setAttribute('data-task', row.getAttribute('data-task'));
+    card.setAttribute('data-dialog', row.getAttribute('data-dialog'));
     card.setAttribute('data-state', state);
     card.setAttribute('data-lane', lane);
     card.setAttribute('data-phase', row.getAttribute('data-phase') || '');
+
+    // The whole card is the target. One focusable button covers it, so a click
+    // away from the title and Enter on a focused card open the same detail.
+    var open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'card-open';
+    open.setAttribute('data-dialog', row.getAttribute('data-dialog'));
+    open.setAttribute('data-task', row.getAttribute('data-task'));
+    open.setAttribute('aria-label', 'Facts for ' + titleOf(row));
+    card.appendChild(open);
 
     var title = document.createElement('h3');
     title.className = 'card-title';
@@ -2362,10 +2355,8 @@ ${served ? AUTHORING_SCRIPT : ''}
       enter = document.createElement('a');
       enter.href = '#board' + encodeKey(row.getAttribute('data-key'));
     } else {
-      enter = document.createElement('button');
-      enter.type = 'button';
-      enter.setAttribute('data-dialog', row.getAttribute('data-dialog'));
-      enter.setAttribute('data-task', row.getAttribute('data-task'));
+      // The card's own overlay is the control; the title is its text.
+      enter = document.createElement('span');
     }
     enter.className = 'enter';
     appendTitle(enter, row);
@@ -2603,8 +2594,8 @@ ${served ? AUTHORING_SCRIPT : ''}
 
   function setDocumentTitle(scope) {
     var page = document.body.getAttribute('data-page');
-    var suffix = page === 'list' ? 'Engine board — everything' : 'Engine board';
-    var name = scope === null ? 'All work' : titleOf(scope);
+    var suffix = 'Engine board';
+    var name = scope === null ? 'All tasks' : titleOf(scope);
     document.title = name + ' · ' + suffix;
   }
 
@@ -2671,24 +2662,6 @@ ${served ? AUTHORING_SCRIPT : ''}
   function hideScrim() {
     var scrim = document.getElementById('scrim');
     if (scrim) scrim.hidden = true;
-  }
-
-  function rawSection(inner, data) {
-    var parts = [];
-    if (data.wait !== null && data.wait !== undefined) parts.push(['Raw wait', data.wait]);
-    if (data.hold !== null && data.hold !== undefined) parts.push(['Raw hold', data.hold]);
-    if (parts.length === 0) return;
-    var section = document.createElement('section');
-    section.className = 'raw';
-    parts.forEach(function (part) {
-      var heading = document.createElement('h3');
-      heading.textContent = part[0];
-      var pre = document.createElement('pre');
-      pre.textContent = JSON.stringify(part[1], null, 2);
-      section.appendChild(heading);
-      section.appendChild(pre);
-    });
-    inner.appendChild(section);
   }
 
   function closeSheet(sheet) {
@@ -2845,7 +2818,8 @@ ${served ? AUTHORING_SCRIPT : ''}
     close.setAttribute('aria-label', 'Close details');
     close.textContent = 'Close';
     head.appendChild(close);
-    inner.appendChild(head);
+    // The header is a sibling of the scrolling body, so Close stays put.
+    sheet.appendChild(head);
 
     if (row) {
       inner.appendChild(
@@ -2880,21 +2854,23 @@ ${served ? AUTHORING_SCRIPT : ''}
     });
     appendHistory(inner, data);
     appendConversation(inner, data);
-    var hasMore =
-      (data.more && data.more.length > 0) ||
-      (data.wait !== null && data.wait !== undefined) ||
-      (data.hold !== null && data.hold !== undefined);
+    // The panel's More is human too: no id, no enum and no ISO string. The raw
+    // read values stay in the page's data block for a developer, not here.
+    var hasMore = data.more && data.more.length > 0;
     if (hasMore) {
       var more = document.createElement('details');
       more.className = 'sheet-more';
       var summary = document.createElement('summary');
-      summary.textContent = 'More';
+      var mark = document.createElement('span');
+      mark.className = 'more-mark';
+      mark.setAttribute('aria-hidden', 'true');
+      summary.appendChild(mark);
+      summary.appendChild(document.createTextNode('More'));
       more.appendChild(summary);
       var moreFacts = document.createElement('dl');
       moreFacts.className = 'facts';
       moreFacts.innerHTML = sheetFieldsHtml(data.more || []);
       more.appendChild(moreFacts);
-      rawSection(more, data);
       inner.appendChild(more);
     }
     sheet.appendChild(inner);
@@ -3030,13 +3006,16 @@ function pageLine(options: {
   const text = refused ? options.refusal : options.notice;
   return `<p class="page-line${refused ? ' is-refusal' : ''}" id="page-line" role="status"${
     text === '' ? ' hidden' : ''
-  }><span class="page-line-text">${esc(text)}</span><a href="/">Dismiss</a></p>`;
+  }><span class="page-line-text">${esc(text)}</span> <a href="/">Dismiss</a></p>`;
 }
 
 function addLine(): string {
   return `<form class="add-line" method="post" action="/api/tasks" data-post>
-  <input type="text" name="title" maxlength="200" required autocomplete="off" placeholder="Add a task" aria-label="Add a task">
-  <button type="submit">Add</button>
+  <label class="add-label" for="add-task-title">Add a task</label>
+  <div class="add-row">
+    <input id="add-task-title" type="text" name="title" maxlength="200" required autocomplete="off" placeholder="What needs doing?" aria-label="Add a task">
+    <button type="submit">Add task</button>
+  </div>
 </form>`;
 }
 

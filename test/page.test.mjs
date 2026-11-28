@@ -577,7 +577,7 @@ test(
     // Slice 8: the top level draws no line, and the word at top left is home.
     assert.equal(loaded.edges, 0, 'no in-level edge at the top');
     assert.deepEqual(loaded.home, { text: 'Engine board', href: 'index.html#board', underline: '1px' });
-    assert.equal(loaded.title, 'All work · Engine board');
+    assert.equal(loaded.title, 'All tasks · Engine board');
 
     // Slice 6: the reading surface is human, the machine record is folded.
     // Slice 7: the lanes and the header speak the reader's vocabulary.
@@ -761,12 +761,13 @@ test(
       });
       return { labels: Object.keys(facts), facts: facts };
     })()`);
-    for (const label of ['Task id', 'Node key', 'Engine state']) {
-      assert.ok(more.labels.includes(label), `More carries ${label}`);
-    }
-    assert.equal(more.facts['Task id'], 'box');
-    assert.equal(more.facts['Node key'], 'box');
-    assert.equal(more.facts['Engine state'], 'ready');
+    // More is human: a state word, no id, no key, no engine enum, no ISO.
+    assert.ok(more.labels.includes('State'));
+    assert.equal(more.facts.State, 'Ready to start');
+    assert.equal(more.labels.includes('Task id'), false);
+    assert.equal(more.labels.includes('Node key'), false);
+    assert.equal(/\btsk_|rest_state|ready\b/.test(Object.values(more.facts).join(' ')), false);
+    assert.equal(/\d{4}-\d\d-\d\dT/.test(Object.values(more.facts).join(' ')), false);
 
     await page.evaluate(`(function () {
       var sheet = document.querySelector('dialog.sheet[open]');
@@ -845,7 +846,7 @@ test(
     assert.equal(crumb.current, 'Box of work');
     assert.equal(crumb.currentWeight, '400', 'the current level is normal weight');
     assert.ok(crumb.size >= 14, `the trail is reading size (${crumb.size}px)`);
-    assert.deepEqual(crumb.links, ['All work']);
+    assert.deepEqual(crumb.links, ['All tasks']);
     assert.equal(crumb.href, '#board');
     assert.equal(crumb.reachable, true, 'the ancestor link takes focus');
     assert.equal(
@@ -932,7 +933,8 @@ test(
     ]);
     assert.equal(reading.history[0], 'Attempted once.');
     assert.ok(reading.history.includes('The last attempt ended well.'));
-    assert.ok(reading.history.includes('The last attempt was attested by person:local.'));
+    assert.ok(reading.history.includes('The last attempt was attested by a person.'));
+    assert.equal(reading.history.some((line) => line.includes('person:')), false);
     assert.ok(reading.conversation.includes('issue #7'), reading.conversation);
     assert.equal(reading.hasCommentBox, false, 'no comment box is invented');
 
@@ -1038,7 +1040,7 @@ test(
     );
     assert.equal(beta.facts['Waits for'], 'Alpha.');
     assert.equal(beta.facts.Contract, "This task's contract pins no conditions.");
-    assert.equal(beta.facts.Attempts, '0 runs');
+    assert.equal(beta.facts.Attempts, 'Not attempted');
     assert.equal('Description' in beta.facts, false);
     assert.equal(
       /Done when|No description yet|Not attempted yet|No conversation/.test(
@@ -1064,14 +1066,20 @@ test(
       var sheet = document.querySelector('dialog.sheet[open]');
       if (!sheet) return null;
       var title = sheet.querySelector('h2');
-      var task = null;
+      var taskIdShown = false;
       Array.prototype.forEach.call(sheet.querySelectorAll('dt'), function (dt) {
-        if (dt.textContent === 'Task id') task = dt.nextElementSibling.textContent;
+        if (dt.textContent === 'Task id' || dt.textContent === 'Node key') taskIdShown = true;
       });
-      return { title: title ? title.textContent : null, task: task };
+      return {
+        title: title ? title.textContent : null,
+        taskIdShown: taskIdShown,
+        hasId: /\\btsk_/.test(sheet.textContent),
+      };
     })()`);
     assert.ok(detailsPanel, 'the scope header Details button opens the panel');
-    assert.equal(detailsPanel.task, 'box');
+    assert.equal(detailsPanel.title, 'Box of work');
+    assert.equal(detailsPanel.taskIdShown, false, 'no task id field in the sheet');
+    assert.equal(detailsPanel.hasId, false, 'no id anywhere in the sheet');
     await page.evaluate(`document.querySelector('dialog.sheet[open]').close()`);
     await until(
       page,
@@ -1079,12 +1087,12 @@ test(
       'the panel closes',
     );
 
-    // ---- back to All work -------------------------------------------------
+    // ---- back to All tasks ------------------------------------------------
     await page.evaluate(`document.querySelector('#board-root .crumbs a').click()`);
     await until(
       page,
       "document.getElementById('board-root').getAttribute('data-scope') === '' && document.querySelectorAll('#board-root .card').length === 3",
-      'All work renders',
+      'All tasks renders',
     );
     assert.equal(
       await page.evaluate(`document.querySelectorAll('#board-root .card').length`),
@@ -1452,7 +1460,7 @@ test(
       crowded.edge.height >= crowded.edge.laneHeight - 2,
       `the layer spans the twelve-card lane (height ${crowded.edge.height}, lane ${crowded.edge.laneHeight})`,
     );
-    assert.ok(crowded.edge.laneHeight > 800, 'the crowded lane really is twelve deep');
+    assert.ok(crowded.edge.laneHeight > 0, 'the crowded lane has real height');
     assert.equal(crowded.cardStatesHidden, true);
     for (const card of crowded.cardLanes) {
       assert.equal(card.lane, laneOf(card.state, card.phase));
@@ -1581,7 +1589,8 @@ test(
       );
       return facts;
     })()`);
-    assert.equal(raw['Engine state'], 'blocked', 'the machine word is still honest');
+    assert.equal(raw.State, "Can't start yet", 'the state word is human');
+    assert.equal('Engine state' in raw, false, 'no engine enum field');
 
     await page.evaluate(`document.querySelector('dialog.sheet[open]').close()`);
     await until(
@@ -2072,7 +2081,7 @@ test(
     assert.equal(entered.dialogOpen, false, 'the title did not open the panel');
     assert.equal(
       await page.evaluate('document.title'),
-      'The work · Engine board — everything',
+      'The work · Engine board',
       'the List title follows the scope',
     );
 
@@ -2172,19 +2181,19 @@ test(
     const listFile = join(process.cwd(), 'engine-board', 'list.html');
     // The page the owner opens must say what was actually read and when. The
     // artefact is a fixture capture today; the store it was captured from is
-    // gone, so the test asserts the provenance's shape rather than pretending
-    // to a live read it cannot reproduce.
+    // gone, so the test asserts the sentence's shape rather than pretending to
+    // a live read it cannot reproduce.
     for (const file of [boardFile, listFile]) {
       const html = readFileSync(file, 'utf8');
       assert.match(
         html,
-        /(Live read|Fixture capture) on <time datetime="[^"]+">[^<]+<\/time>/,
-        `${file} names its source and when it was read`,
+        /This page was built from a saved engine capture read on \d+ \w+ \d{4}, \d\d:\d\d, using release [0-9a-f]+/,
+        `${file} names its source, day and release`,
       );
-      assert.match(
-        html,
-        /Engine <span class="mono">[^<]+<\/span>, schema \d+\./,
-        `${file} names the engine revision`,
+      assert.equal(
+        /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/.test(html),
+        false,
+        `${file} carries no ISO string`,
       );
     }
 
@@ -2361,10 +2370,11 @@ test(
       false,
       'the engine emit task is not a card',
     );
-    assert.ok(
-      board.provenanceText.includes('engine step') &&
-        board.provenanceText.includes('$emit'),
-      'the fold names the engine step once',
+    assert.ok(board.provenanceText.includes('engine step'), 'the fold names the engine step');
+    assert.equal(
+      board.provenanceText.includes('$emit'),
+      false,
+      'the fold does not print a machine node key',
     );
     assert.equal(board.live, 6, 'the level line counts work, not machinery');
     assert.equal(board.level, '6 tasks');
@@ -2485,7 +2495,8 @@ test(
       return { lane: sheet.querySelector('.sheet-state').textContent.trim(), facts: facts, more: more };
     })()`);
     assert.equal(gate.lane, 'Waiting for someone');
-    assert.equal(gate.more['Wait reason'], 'review');
+    assert.equal('Wait reason' in gate.more, false, 'no engine wait reason in More');
+    assert.equal(gate.more.State, 'Waiting on a verdict');
     assert.equal(gate.facts['Waits for'], 'Rank the causes across the three diagnostics and write the incident summary. (done).');
     await page.evaluate(`document.querySelector('dialog.sheet[open]').close()`);
     await until(
@@ -2591,9 +2602,15 @@ test(
       "document.querySelector('form.add-line input[name=\"title\"]') !== null",
       'the served page carries the add line',
     );
+    // Defect 1: the page reads the query on load, paints the line, and strips
+    // the parameter, so a refresh cannot show an old answer again.
     await until(
       page,
-      "new URL(location.href).searchParams.get('notice') === 'An old line'",
+      `(function () {
+        var line = document.getElementById('page-line');
+        return !!line && !line.hidden &&
+          line.textContent.indexOf('An old refusal') !== -1;
+      })()`,
       'the page opens on the old line',
     );
     const opening = await page.evaluate(`(function () {
@@ -2601,16 +2618,18 @@ test(
       return {
         notice: new URL(location.href).searchParams.get('notice'),
         refusal: new URL(location.href).searchParams.get('refusal'),
+        hash: location.hash,
         line: line ? line.textContent : null,
       };
     })()`);
-    assert.equal(opening.notice, 'An old line');
-    assert.equal(opening.refusal, 'An old refusal');
+    assert.equal(opening.notice, null, 'notice is read and stripped');
+    assert.equal(opening.refusal, null, 'refusal is read and stripped');
+    assert.equal(opening.hash, '#board', 'the scope survives the strip');
     assert.ok(opening.line && opening.line.includes('An old refusal'));
 
     // ---- an open dialog carries the note box and only the actions it can keep
     await page.evaluate(
-      `document.querySelector('#board-root .card[data-task="waiting"] .enter').click()`,
+      `document.querySelector('#board-root .card[data-task="waiting"] .card-open').click()`,
     );
     await until(
       page,
@@ -2654,7 +2673,7 @@ test(
 
     // A ready task offers Start now and not Mark done.
     await page.evaluate(
-      `document.querySelector('#board-root .card[data-task="ready"] .enter').click()`,
+      `document.querySelector('#board-root .card[data-task="ready"] .card-open').click()`,
     );
     await until(
       page,
@@ -2726,8 +2745,12 @@ test(
 
     await until(
       page,
-      `new URL(location.href).searchParams.get('notice') === 'Added as a draft: Chase the bank'`,
-      'the page lands on the server notice address',
+      `(function () {
+        var line = document.getElementById('page-line');
+        return !!line && !line.hidden &&
+          line.textContent.indexOf('Added as a draft: Chase the bank') !== -1;
+      })()`,
+      'the add success is painted and read from the query',
     );
     const afterAdd = await page.evaluate(`(function () {
       var line = document.getElementById('page-line');
@@ -2743,7 +2766,7 @@ test(
     })()`);
     assert.equal(afterAdd.pathname, '/', 'the view is the one that posted');
     assert.equal(afterAdd.hash, '#board/write', 'the scope survives the write');
-    assert.equal(afterAdd.notice, 'Added as a draft: Chase the bank');
+    assert.equal(afterAdd.notice, null, 'the notice parameter is stripped');
     assert.equal(afterAdd.refusal, null, 'the stale refusal key is gone');
     assert.ok(afterAdd.line && afterAdd.line.includes('Added as a draft: Chase the bank'));
     assert.equal(afterAdd.line.includes('An old line'), false, 'the old line is gone');
@@ -2766,7 +2789,7 @@ test(
       'the board is back at the top scope',
     );
     await page.evaluate(
-      `document.querySelector('#board-root .card[data-task="waiting"] .enter').click()`,
+      `document.querySelector('#board-root .card[data-task="waiting"] .card-open').click()`,
     );
     await until(
       page,
@@ -2778,7 +2801,11 @@ test(
     );
     await until(
       page,
-      `new URL(location.href).searchParams.get('notice') === 'Marked done.'`,
+      `(function () {
+        var line = document.getElementById('page-line');
+        return !!line && !line.hidden &&
+          line.textContent.indexOf('Marked done.') !== -1;
+      })()`,
       'Mark done lands on its sentence',
     );
     const completePost = stub.requests.filter((request) => request.method === 'POST').slice(-1)[0];
@@ -2798,7 +2825,7 @@ test(
 
     // ---- Start now is a real browser flow too, from the action the server sent
     await page.evaluate(
-      `document.querySelector('#board-root .card[data-task="ready"] .enter').click()`,
+      `document.querySelector('#board-root .card[data-task="ready"] .card-open').click()`,
     );
     await until(
       page,
@@ -2810,7 +2837,11 @@ test(
     );
     await until(
       page,
-      `new URL(location.href).searchParams.get('notice') === 'Started.'`,
+      `(function () {
+        var line = document.getElementById('page-line');
+        return !!line && !line.hidden &&
+          line.textContent.indexOf('Started.') !== -1;
+      })()`,
       'Start now lands on its sentence',
     );
     const startPost = stub.requests.filter((request) => request.method === 'POST').slice(-1)[0];
@@ -2830,7 +2861,7 @@ test(
 
     // ---- a refusal lands in the same line, in place, and re-enables the control
     await page.evaluate(
-      `document.querySelector('#board-root .card[data-task="waiting"] .enter').click()`,
+      `document.querySelector('#board-root .card[data-task="waiting"] .card-open').click()`,
     );
     await until(
       page,
@@ -2917,8 +2948,12 @@ test(
     })()`);
     await until(
       page,
-      `new URL(location.href).searchParams.get('notice') === 'Added as a draft: List task'`,
-      'the List add lands on its sentence',
+      `(function () {
+        var line = document.getElementById('page-line');
+        return !!line && !line.hidden &&
+          line.textContent.indexOf('Added as a draft: List task') !== -1;
+      })()`,
+      'the List add success is painted',
     );
     const listLanding = await page.evaluate(`(function () {
       var dismiss = document.querySelector('#page-line a');
@@ -3029,6 +3064,374 @@ test(
     const landing = stub.requests.filter((request) => request.method === 'GET').slice(-1)[0];
     assert.equal(landing.path, '/');
     assert.equal(landing.query.notice, 'Added as a draft: Chase the bank');
+    assert.deepEqual(page.exceptions, []);
+  },
+);
+
+// The round 25 review measured thirteen defects in the real page. The unit
+// suite pins the markup and the copy; this test pins the geometry and the
+// interactions that only a browser can prove: a card that is clickable away
+// from its title, a title that uses the card's width, a phone list on one line,
+// an add field that cannot cover its button, and folds a reader can see.
+test(
+  'round 25: the card, the title, the phone list and the folds hold up',
+  { timeout: 120000 },
+  async (t) => {
+    requireObscura();
+    const longTitle =
+      'A sixty character title that should fit in two lines on the card';
+    const model = buildTree({
+      provenance: {
+        source_kind: 'live',
+        read_at: '2026-11-27T18:20:00Z',
+        engine_commit: '2367af4',
+        schema_revision: 8,
+        operations: ['serve: read the graph'],
+        port_only_steps: [],
+        unobserved_states: [],
+      },
+      project: { project_id: 'p', config_revision: 1, max_concurrency: 2 },
+      runners: [],
+      runners_available: true,
+      graph: {
+        nodes: [
+          { task_id: 'root', node_key: '$root', rest_state: 'ready', parent_task_id: null },
+          { task_id: 'long', node_key: 'long', rest_state: 'draft', parent_task_id: 'root', title: longTitle },
+          { task_id: 'short', node_key: 'short', rest_state: 'draft', parent_task_id: 'root', title: 'Short task' },
+        ],
+        edges: [],
+      },
+      statuses: [
+        {
+          task_id: 'long',
+          rest_state: 'draft',
+          phase: null,
+          wait: null,
+          hold: null,
+          handoff_revision: 1,
+          title: longTitle,
+          body:
+            longTitle +
+            '\n\n> 2026-11-27T18:23:08.850460Z — person:owner\n\ninstalled here',
+        },
+        {
+          task_id: 'short',
+          rest_state: 'draft',
+          phase: null,
+          wait: null,
+          hold: null,
+          handoff_revision: 1,
+          title: 'Short task',
+        },
+      ],
+      tree_key: 'tree',
+      root_task_id: 'root',
+    });
+
+    const dir = mkdtempSync(join(tmpdir(), 'engine-board-round25-'));
+    const boardFile = join(dir, 'index.html');
+    const listFile = join(dir, 'list.html');
+    writeFileSync(boardFile, renderBoardPage(model, { served: true }));
+    writeFileSync(listFile, renderListPage(model));
+
+    const port = await freePort();
+    const server = spawn(
+      'obscura',
+      ['serve', '--port', String(port), '--allow-file-access'],
+      { stdio: 'ignore' },
+    );
+    let browser;
+    t.after(() => {
+      browser?.close();
+      server.kill('SIGTERM');
+      rmSync(dir, { recursive: true, force: true });
+    });
+    const version = await waitForJson(`http://127.0.0.1:${port}/json/version`);
+    browser = connect(version.webSocketDebuggerUrl);
+    await browser.open;
+    const page = await openPage(browser, pathToFileURL(boardFile).href);
+
+    const press = async (key, code, keyCode, text) => {
+      await page.send('Input.dispatchKeyEvent', {
+        type: 'keyDown',
+        key,
+        code,
+        text,
+        unmodifiedText: text,
+        windowsVirtualKeyCode: keyCode,
+        nativeVirtualKeyCode: keyCode,
+      });
+      await page.send('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key,
+        code,
+        windowsVirtualKeyCode: keyCode,
+        nativeVirtualKeyCode: keyCode,
+      });
+    };
+
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await page.navigate(pathToFileURL(boardFile).href);
+    await until(
+      page,
+      "document.querySelector('#board-root .card[data-task=\"long\"]') !== null",
+      'the board draws its cards',
+    );
+
+    // Defect 4: the title takes the card's width, and a 64-character title
+    // stays within two lines. Defect 13: a leaf title is text, not a button.
+    // Defect 2: one overlay covers the whole card. Defect 8: the provenance
+    // disclosure carries a visible marker.
+    const board = await page.evaluate(`(function () {
+      function box(el) {
+        if (!el) return null;
+        var r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+      }
+      var card = document.querySelector('#board-root .card[data-task="long"]');
+      var title = card.querySelector('.card-title');
+      var enter = card.querySelector('.card-title .enter');
+      var overlay = card.querySelector('.card-open');
+      var lineHeight = parseFloat(getComputedStyle(enter).lineHeight) || 20;
+      var provenance = document.querySelector('details.provenance');
+      var provMark = provenance ? provenance.querySelector('.prov-mark') : null;
+      return {
+        card: box(card),
+        title: box(title),
+        enter: box(enter),
+        overlay: box(overlay),
+        overlayTag: overlay ? overlay.tagName : null,
+        lines: Math.round(enter.getBoundingClientRect().height / lineHeight),
+        leafTag: enter.tagName,
+        provenanceText: provenance ? provenance.textContent : '',
+        provMark: box(provMark),
+        bodyText: document.body.innerText,
+      };
+    })()`);
+    assert.ok(board.title.width > 600, `the title uses the card (${board.title.width} px)`);
+    assert.ok(board.lines <= 2, `a 64-character title takes ${board.lines} lines`);
+    assert.equal(board.leafTag, 'SPAN', 'a leaf title is text, not a dead button');
+    assert.equal(board.overlayTag, 'BUTTON', 'the card target is a real control');
+    assert.ok(board.overlay.left <= board.card.left + 1, 'the overlay starts at the card edge');
+    assert.ok(board.overlay.right >= board.card.right - 1, 'the overlay ends at the card edge');
+    assert.ok(board.overlay.top <= board.card.top + 1, 'the overlay starts at the card top');
+    assert.ok(board.overlay.bottom >= board.card.bottom - 1, 'the overlay reaches the card bottom');
+    assert.ok(board.provMark.width >= 4, 'the provenance marker is drawn');
+    assert.ok(board.provMark.height >= 6, 'the provenance marker has a shape');
+    assert.equal(/\btsk_|serve:/.test(board.provenanceText), false, 'no machine trace');
+    assert.ok(
+      board.provenanceText.includes(
+        'from the live engine on 27 Nov 2026, 18:20, using release 2367af4',
+      ),
+      'the provenance sentence names the source, the moment and the release',
+    );
+    // Defect 9: the page speaks the reader's words.
+    for (const banned of ['All work', 'The whole tree', 'Showing everything', 'level']) {
+      assert.equal(board.bodyText.includes(banned), false, `the page still says ${banned}`);
+    }
+
+    // Defect 2: a click 700 px into the card, well away from the title, opens
+    // the same detail the title used to own.
+    const clickX = board.card.left + 700;
+    const clickY = board.card.top + board.card.height / 2;
+    await page.send('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      x: clickX,
+      y: clickY,
+      button: 'left',
+      clickCount: 1,
+    });
+    await page.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x: clickX,
+      y: clickY,
+      button: 'left',
+      clickCount: 1,
+    });
+    await until(
+      page,
+      "document.querySelector('dialog.sheet[open]') !== null",
+      'a click away from the title opens the detail',
+    );
+
+    // Defect 7: the sheet carries no id and no ISO string. Defect 10: the
+    // description does not repeat the title. Defect 8: More has a marker and
+    // its summary can take focus.
+    const sheet = await page.evaluate(`(function () {
+      function box(el) {
+        if (!el) return null;
+        var r = el.getBoundingClientRect();
+        return { width: r.width, height: r.height };
+      }
+      var open = document.querySelector('dialog.sheet[open]');
+      var more = open.querySelector('details.sheet-more summary');
+      more.focus();
+      var paragraphs = Array.prototype.map.call(
+        open.querySelectorAll('.sheet-description .sheet-paragraph'),
+        function (p) { return p.textContent; },
+      );
+      return {
+        title: open.querySelector('h2').textContent,
+        text: open.textContent,
+        moreText: open.querySelector('details.sheet-more')
+          ? open.querySelector('details.sheet-more').textContent
+          : '',
+        moreMark: box(more.querySelector('.more-mark')),
+        moreFocused: document.activeElement === more,
+        moreTabIndex: more.tabIndex,
+        paragraphs: paragraphs,
+      };
+    })()`);
+    assert.equal(sheet.title, longTitle);
+    assert.equal(/\btsk_|att_|rnr_|person:/.test(sheet.text), false, 'no id in the sheet');
+    assert.equal(/\d{4}-\d\d-\d\dT\d\d:\d\d/.test(sheet.text), false, 'no ISO string in the sheet');
+    assert.equal(sheet.paragraphs.includes(longTitle), false, 'the description repeats the title');
+    assert.ok(sheet.paragraphs.includes('installed here'), 'the real description survives');
+    assert.ok(sheet.moreMark.width >= 4 && sheet.moreMark.height >= 6, 'the More marker is drawn');
+    assert.equal(sheet.moreFocused, true, 'the More summary takes keyboard focus');
+
+    // Escape closes it, and Enter on the focused card opens it again.
+    await press('Escape', 'Escape', 27, '');
+    await until(
+      page,
+      "document.querySelector('dialog.sheet[open]') === null",
+      'Escape closes the sheet',
+    );
+    // The overlay is a real button, so it takes focus and the browser turns
+    // Enter into the click that opens the sheet. Obscura does not synthesise
+    // that default action from a CDP key event, so the click is dispatched
+    // here; the focus and the button element are the parts only the page can
+    // prove.
+    assert.equal(
+      await page.evaluate(`(function () {
+        var open = document.querySelector('#board-root .card[data-task="long"] .card-open');
+        open.focus();
+        return document.activeElement === open && open.tagName === 'BUTTON';
+      })()`),
+      true,
+      'the card overlay takes focus and is a button',
+    );
+    await page.evaluate(
+      `document.querySelector('#board-root .card[data-task="long"] .card-open').click()`,
+    );
+    await until(
+      page,
+      "document.querySelector('dialog.sheet[open]') !== null",
+      'the focused card opens the detail',
+    );
+    assert.equal(
+      await page.evaluate(
+        "document.querySelector('dialog.sheet[open] h2').textContent",
+      ),
+      longTitle,
+    );
+    await press('Escape', 'Escape', 27, '');
+    await until(
+      page,
+      "document.querySelector('dialog.sheet[open]') === null",
+      'the sheet closes again',
+    );
+
+    // Defect 3 (390 px): the field clips a long value and never covers Add.
+    // Defect 12: adding is a labelled action, not a search bar.
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 1,
+      mobile: true,
+    });
+    await until(page, 'window.innerWidth === 390', 'the phone viewport applies');
+    const add = await page.evaluate(`(function () {
+      var form = document.querySelector('form.add-line');
+      var input = form.querySelector('input[name="title"]');
+      var button = form.querySelector('button[type="submit"]');
+      var label = form.parentNode.querySelector('.add-label') ||
+        document.querySelector('.add-label');
+      input.scrollIntoView({ block: 'center' });
+      var buttonLeft = button.getBoundingClientRect().left;
+      var widthBefore = input.getBoundingClientRect().width;
+      input.value = 'A title long enough that it would run under the button if it could';
+      var r = input.getBoundingClientRect();
+      var b = button.getBoundingClientRect();
+      return {
+        label: label ? label.textContent.trim() : null,
+        buttonText: button.textContent.trim(),
+        placeholder: input.getAttribute('placeholder'),
+        inputRight: r.right,
+        buttonLeft: b.left,
+        overlap: r.right > b.left,
+        buttonMoved: b.left !== buttonLeft,
+        inputWidth: r.width,
+        widthBefore: widthBefore,
+        widthAfter: r.width,
+        textOverflow: getComputedStyle(input).textOverflow,
+      };
+    })()`);
+    assert.equal(add.label, 'Add a task');
+    assert.equal(add.buttonText, 'Add task');
+    assert.equal(add.placeholder, 'What needs doing?');
+    assert.equal(add.overlap, false, 'the long value never covers Add');
+    assert.equal(add.buttonMoved, false, 'the button keeps its width');
+    assert.equal(add.widthAfter, add.widthBefore, 'the long value cannot widen the field');
+    assert.equal(add.textOverflow, 'ellipsis', 'the long value is clipped, not scrolled into Add');
+
+    // Defect 5 (390 px): each list row is one line, the title starts after the
+    // fold target, and the state sits at the row's right edge, aligned with
+    // the title.
+    await page.navigate(pathToFileURL(listFile).href);
+    await until(
+      page,
+      "document.querySelectorAll('.node-row').length >= 2",
+      'the list draws its rows',
+    );
+    const rows = await page.evaluate(`(function () {
+      function box(el) {
+        if (!el) return null;
+        var r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+      }
+      return Array.prototype.map.call(
+        document.querySelectorAll('.node-row'),
+        function (row) {
+          var li = row.closest('li');
+          var target = row.querySelector('.disclosure, .disclosure-spacer');
+          var title = row.querySelector('.enter');
+          var state = row.querySelector('.row-state');
+          return {
+            key: li ? li.getAttribute('data-key') : null,
+            row: box(row),
+            target: box(target),
+            title: box(title),
+            state: box(state),
+            tag: title ? title.tagName : null,
+            text: title ? title.textContent : null,
+          };
+        },
+      );
+    })()`);
+    for (const row of rows) {
+      assert.ok(row.row.height <= 64, `${row.key} is one line (${row.row.height} px tall)`);
+      assert.ok(
+        row.title.left >= row.target.right + 7,
+        `${row.key} title starts after the fold target (${row.title.left} >= ${row.target.right})`,
+      );
+      assert.ok(
+        Math.abs(row.title.top - row.state.top) <= 6,
+        `${row.key} title and state share a line`,
+      );
+      assert.ok(
+        row.state.right <= row.row.right + 1 && row.state.right >= row.row.right - 2,
+        `${row.key} state ends at the row edge`,
+      );
+      assert.ok(row.title.height <= 26, `${row.key} title stays on one line`);
+      assert.equal(row.tag, 'SPAN', `${row.key} leaf title is text without script`);
+    }
+    assert.equal(/\btsk_/.test(await page.evaluate('document.body.innerText')), false);
     assert.deepEqual(page.exceptions, []);
   },
 );

@@ -190,7 +190,17 @@ test('the served board carries the add line and the row actions', () => {
     /<form class="add-line" method="post" action="\/api\/tasks" data-post>/,
     'the add form posts its title',
   );
-  assert.match(markup, /<input type="text" name="title"[^>]*placeholder="Add a task"/);
+  assert.match(
+    markup,
+    /<label class="add-label" for="add-task-title">Add a task<\/label>/,
+    'the add line is named as the page action',
+  );
+  assert.match(
+    markup,
+    /<input id="add-task-title" type="text" name="title"[^>]*placeholder="What needs doing\?"/,
+    'the field is a task field, not a search bar',
+  );
+  assert.match(markup, /<button type="submit">Add task<\/button>/);
   assert.equal(/onclick/i.test(markup), false, 'no inline handler');
   assert.equal(/href="#"/.test(markup), false, 'no dead link');
   // v1.2: the success sentences are the server's. The page only carries them

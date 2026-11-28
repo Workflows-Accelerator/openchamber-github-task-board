@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Engine board — everything</title>
+<title>All tasks · Engine board</title>
 <style>
 :root {
   --paper: #ffffff;
@@ -160,14 +160,28 @@ a { color: inherit; }
 }
 .lane-cards { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
 .card {
-  padding: 12px 13px; background: var(--surface);
+  position: relative; padding: 12px 13px; background: var(--surface);
   border: 1px solid var(--line); border-radius: 12px;
   box-shadow: 0 1px 2px rgba(23, 33, 28, 0.04);
+  cursor: pointer;
 }
-.card-title { font-size: 0.94rem; font-weight: 700; line-height: 1.32; }
+/* One focusable target covers the whole card, so a click anywhere and Enter
+   both open the same detail. The title link (a container) sits above it. */
+.card-open {
+  position: absolute; inset: 0; z-index: 1;
+  width: 100%; height: 100%; margin: 0; padding: 0;
+  border: 0; border-radius: inherit; background: none;
+  color: inherit; font: inherit; cursor: pointer;
+}
+.card-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card > *:not(.card-open) { position: relative; z-index: 2; pointer-events: none; }
+.card a.enter, .card .row-count { pointer-events: auto; }
+.card-title {
+  width: 100%; font-size: 0.94rem; font-weight: 700; line-height: 1.32;
+}
 .card-title .enter {
-  display: inline; padding: 0; border: 0; background: none; color: inherit;
-  font: inherit; text-align: left; text-decoration: none;
+  display: block; width: 100%; padding: 0; border: 0; background: none;
+  color: inherit; font: inherit; text-align: left; text-decoration: none;
   overflow-wrap: anywhere; cursor: pointer;
 }
 .card-title .enter:hover, .card-title .enter:focus-visible {
@@ -236,9 +250,13 @@ a { color: inherit; }
   display: block; width: 100%;
   padding: 0; border: 0; background: none; color: inherit; font: inherit;
   font-size: 1rem; font-weight: 700; line-height: 1.35; text-align: left;
-  text-decoration: none; overflow-wrap: anywhere; cursor: pointer;
+  text-decoration: none; overflow-wrap: anywhere;
 }
-.node-main .enter:hover, .node-main .enter:focus-visible {
+/* Without script a leaf title is text, so it must not look like a link. With
+   script the whole row opens the panel, and the pointer says so. */
+a.enter, html.js .node-main .enter, html.js .node-row { cursor: pointer; }
+.node-main a.enter:hover, .node-main a.enter:focus-visible,
+html.js .node-main .enter:hover {
   color: var(--accent); text-decoration: underline; text-underline-offset: 0.16em;
 }
 .node-row.is-leaf .enter { font-weight: 400; font-size: 0.96rem; }
@@ -279,11 +297,26 @@ a { color: inherit; }
   margin-top: 48px; padding-top: 14px; border-top: 1px solid var(--line);
   color: var(--muted); font-size: 0.76rem; line-height: 1.6;
 }
-.provenance summary {
+.provenance summary, .sheet-more summary {
+  display: inline-flex; align-items: center; gap: 7px;
   cursor: pointer; color: var(--muted); font-size: 0.78rem;
+  list-style: none;
 }
-.provenance summary:hover, .provenance summary:focus-visible {
+.provenance summary::-webkit-details-marker,
+.sheet-more summary::-webkit-details-marker { display: none; }
+.provenance summary:hover, .provenance summary:focus-visible,
+.sheet-more summary:hover, .sheet-more summary:focus-visible {
   color: var(--accent);
+}
+.prov-mark, .more-mark {
+  width: 0; height: 0; flex: none;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform 120ms ease;
+}
+.provenance[open] .prov-mark, .sheet-more[open] .more-mark {
+  transform: rotate(90deg);
 }
 .provenance[open] summary { margin-bottom: 8px; }
 .provenance p { margin: 3px 0; }
@@ -311,10 +344,16 @@ a { color: inherit; }
 .sheet:not([open]) { display: none; }
 .sheet::backdrop { background: transparent; }
 .sheet-inner {
-  flex: 1 1 auto; min-height: 0; max-height: 92vh; overflow: auto;
-  background: var(--surface); border-radius: inherit; padding: 20px 22px 24px;
+  flex: 1 1 auto; min-height: 0; overflow: auto;
+  background: var(--surface); border-radius: 0 0 14px 14px; padding: 14px 22px 24px;
 }
-.sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+/* The header is outside the scrolling area, so Close stays on screen however
+   far the machine record is scrolled. */
+.sheet-head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 16px; flex: none; padding: 20px 22px 0;
+  background: var(--surface); border-radius: 14px 14px 0 0;
+}
 .sheet-head h2 {
   font-family: var(--serif); font-weight: 400; font-size: 1.35rem;
   line-height: 1.2; overflow-wrap: anywhere;
@@ -412,12 +451,27 @@ a { color: inherit; }
   .lane { margin-bottom: 6px; }
   .lane-head { display: none; }
   .card-state { display: flex; }
-  .node-row { flex-wrap: wrap; }
-  /* The phone target grows to 40 px; the glyph stays the same size. The
-     spacer grows with it so a leaf title lines up under a parent title. */
-  .disclosure, .disclosure-spacer { flex: 0 0 40px; width: 40px; height: 40px; }
-  .row-state { flex: 0 0 100%; margin-left: 0; margin-top: 2px; }
   .fact dt { flex-basis: 6rem; }
+}
+/* The list at phone width is one line per row: the title and its state share
+   a line, and the title starts at the row's own edge rather than in a second
+   column below it. */
+@media (max-width: 600px) {
+  .node-row {
+    flex-wrap: nowrap; align-items: center; gap: 8px;
+    padding: 9px 0; border-bottom: 1px solid var(--line);
+  }
+  .tree li:last-child > .node-row { border-bottom: 0; }
+  .disclosure, .disclosure-spacer { flex: 0 0 40px; width: 40px; height: 40px; }
+  .node-main .enter {
+    display: inline-block; width: auto; max-width: 100%;
+    vertical-align: middle; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+    font-size: 1rem;
+  }
+  .row-state { flex: none; margin-top: 0; margin-left: auto; font-size: 0.8rem; }
+  .tree ul.children { margin-left: 4px; padding-left: 12px; }
+  .row-count { display: inline; margin-top: 0; margin-left: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
@@ -451,15 +505,15 @@ html.js .nojs-tree { display: none; }
   <p class="board-failure" id="board-failure" hidden></p>
   <header class="list-head">
     <div>
-      <h1>The whole tree</h1>
-      <p class="list-bar"><strong>Showing everything</strong><span>·</span><span>6 tasks, 1 level</span><span>·</span><span>4 of 6 done</span></p>
+      <h1>All tasks</h1>
+      <p class="list-bar"><strong>6 tasks</strong><span>·</span><span>4 of 6 done</span></p>
     </div>
   </header>
   <ul class="tree"><li data-task="tsk_a920981a32214910861dea0bf3484121" data-parent="tsk_409a676c643c44f49e2c280e62be36ca" data-key="diag-host" data-state="done" data-phase="ended" data-title="Collect host-level evidence for the alert and record the three most likely causes." data-title-missing="0" data-inside="0" data-done="0" data-archived="0" data-archived-self="0" data-has-children="0" data-dialog="d-tsk_a920981a32214910861dea0bf3484121" data-root="1">
     <div class="node-row is-leaf" data-state="done">
       <span class="disclosure-spacer" aria-hidden="true"></span>
       <div class="node-main">
-        <button class="enter" type="button" data-dialog="d-tsk_a920981a32214910861dea0bf3484121">Collect host-level evidence for the alert and record the three most likely causes.</button>
+        <span class="enter">Collect host-level evidence for the alert and record the three most likely causes.</span>
         
         
         
@@ -476,7 +530,7 @@ html.js .nojs-tree { display: none; }
     <div class="node-row is-leaf" data-state="done">
       <span class="disclosure-spacer" aria-hidden="true"></span>
       <div class="node-main">
-        <button class="enter" type="button" data-dialog="d-tsk_a967bb1df53c4df7b44f7f130d31fcc1">Collect database evidence for the alert and record the three most likely causes.</button>
+        <span class="enter">Collect database evidence for the alert and record the three most likely causes.</span>
         
         
         
@@ -493,7 +547,7 @@ html.js .nojs-tree { display: none; }
     <div class="node-row is-leaf" data-state="done">
       <span class="disclosure-spacer" aria-hidden="true"></span>
       <div class="node-main">
-        <button class="enter" type="button" data-dialog="d-tsk_bf8efdb5a1564376b21874861d0ebbba">Collect network evidence for the alert and record the three most likely causes.</button>
+        <span class="enter">Collect network evidence for the alert and record the three most likely causes.</span>
         
         
         
@@ -510,7 +564,7 @@ html.js .nojs-tree { display: none; }
     <div class="node-row is-leaf" data-state="done">
       <span class="disclosure-spacer" aria-hidden="true"></span>
       <div class="node-main">
-        <button class="enter" type="button" data-dialog="d-tsk_0cb77b7c30df4ac0aabdb4730441da8b">Rank the causes across the three diagnostics and write the incident summary.</button>
+        <span class="enter">Rank the causes across the three diagnostics and write the incident summary.</span>
         
         
         
@@ -527,7 +581,7 @@ html.js .nojs-tree { display: none; }
     <div class="node-row is-leaf" data-state="waiting">
       <span class="disclosure-spacer" aria-hidden="true"></span>
       <div class="node-main">
-        <button class="enter" type="button" data-dialog="d-tsk_c6d6e0acbab24d0b9516cb9334ea7b36">The on-call owner chooses remediation, rollback or wait-and-watch.</button>
+        <span class="enter">The on-call owner chooses remediation, rollback or wait-and-watch.</span>
         
         
         
@@ -544,7 +598,7 @@ html.js .nojs-tree { display: none; }
     <div class="node-row is-leaf" data-state="blocked">
       <span class="disclosure-spacer" aria-hidden="true"></span>
       <div class="node-main">
-        <button class="enter" type="button" data-dialog="d-tsk_84cb8b342f944af094cabdac775193fb">Carry out the on-call owner&#39;s choice and record its effect on the alert; a watch verdict records a no-op.</button>
+        <span class="enter">Carry out the on-call owner&#39;s choice and record its effect on the alert; a watch verdict records a no-op.</span>
         
         
         <p class="card-wait">Waiting for: The on-call owner chooses remediation, rollback or wait-and-watch.</p>
@@ -558,16 +612,12 @@ html.js .nojs-tree { display: none; }
     </div>
     
   </li></ul>
-  <script type="application/json" id="board-data">{"tree_state":"open","scopes":{"":{"lanes":[{"lane":"waiting-for-someone","tasks":["tsk_c6d6e0acbab24d0b9516cb9334ea7b36"]},{"lane":"waiting-for-other-work","tasks":["tsk_84cb8b342f944af094cabdac775193fb"]},{"lane":"done","tasks":["tsk_a920981a32214910861dea0bf3484121","tsk_a967bb1df53c4df7b44f7f130d31fcc1","tsk_bf8efdb5a1564376b21874861d0ebbba","tsk_0cb77b7c30df4ac0aabdb4730441da8b"]}],"empty":5,"edges":[{"from":"tsk_bf8efdb5a1564376b21874861d0ebbba","to":"tsk_0cb77b7c30df4ac0aabdb4730441da8b","kind":"blocked_by"},{"from":"tsk_a920981a32214910861dea0bf3484121","to":"tsk_0cb77b7c30df4ac0aabdb4730441da8b","kind":"blocked_by"},{"from":"tsk_a967bb1df53c4df7b44f7f130d31fcc1","to":"tsk_0cb77b7c30df4ac0aabdb4730441da8b","kind":"blocked_by"},{"from":"tsk_0cb77b7c30df4ac0aabdb4730441da8b","to":"tsk_c6d6e0acbab24d0b9516cb9334ea7b36","kind":"blocked_by"},{"from":"tsk_c6d6e0acbab24d0b9516cb9334ea7b36","to":"tsk_84cb8b342f944af094cabdac775193fb","kind":"blocked_by"}],"details":null},"diag-host":{"lanes":[],"empty":8,"edges":[],"details":{"dialog":"d-tsk_a920981a32214910861dea0bf3484121","task":"tsk_a920981a32214910861dea0bf3484121"}},"diag-db":{"lanes":[],"empty":8,"edges":[],"details":{"dialog":"d-tsk_a967bb1df53c4df7b44f7f130d31fcc1","task":"tsk_a967bb1df53c4df7b44f7f130d31fcc1"}},"diag-net":{"lanes":[],"empty":8,"edges":[],"details":{"dialog":"d-tsk_bf8efdb5a1564376b21874861d0ebbba","task":"tsk_bf8efdb5a1564376b21874861d0ebbba"}},"summarise":{"lanes":[],"empty":8,"edges":[],"details":{"dialog":"d-tsk_0cb77b7c30df4ac0aabdb4730441da8b","task":"tsk_0cb77b7c30df4ac0aabdb4730441da8b"}},"call":{"lanes":[],"empty":8,"edges":[],"details":{"dialog":"d-tsk_c6d6e0acbab24d0b9516cb9334ea7b36","task":"tsk_c6d6e0acbab24d0b9516cb9334ea7b36"}},"remediate":{"lanes":[],"empty":8,"edges":[],"details":{"dialog":"d-tsk_84cb8b342f944af094cabdac775193fb","task":"tsk_84cb8b342f944af094cabdac775193fb"}}},"rows":{"tsk_a920981a32214910861dea0bf3484121":{"dialog":"d-tsk_a920981a32214910861dea0bf3484121","body":{"state":"ok","paragraphs":["Collect host-level evidence for the alert and record the three most likely causes."]},"conditions":{"state":"unread","lines":[]},"history":["Attempted once.","The last attempt ended well.","The engine recorded: exit:0."],"conversation":"","primary":[{"label":"Holds up","value":"1 task: Rank the causes across the three diagnostics and write the incident summary. (done)."},{"label":"Doing it","value":"No worker is on it"},{"label":"Last change","value":"just now","title":"2026-11-26T10:17:07.780974Z"}],"more":[{"label":"Task id","value":"tsk_a920981a32214910861dea0bf3484121","mono":true},{"label":"Node key","value":"diag-host","mono":true},{"label":"Engine state","value":"done","mono":true},{"label":"Contract","value":"The pinned contract is not readable through this engine's read commands."},{"label":"Conversation","value":"The mirror link was not read through this engine's read commands."},{"label":"Phase","value":"ended","mono":true},{"label":"Slot","value":"0 of 2","mono":true},{"label":"Runner","value":"rnr_abd38237b2d84bb4b8890119bd8fe538 (slot 0)","mono":true},{"label":"Created","value":"2026-11-26T10:17:06.584727Z","mono":true},{"label":"Updated","value":"2026-11-26T10:17:07.780974Z","mono":true},{"label":"Attempts","value":"1 run; last ok"},{"label":"Attempt id","value":"att_a07ecf9d78044f7fb80a354900560303","mono":true},{"label":"Attempt number","value":"1","mono":true},{"label":"End evidence","value":"exit:0","mono":true},{"label":"Principal","value":"person:local","mono":true}],"notes":[],"wait":null,"hold":null},"tsk_a967bb1df53c4df7b44f7f130d31fcc1":{"dialog":"d-tsk_a967bb1df53c4df7b44f7f130d31fcc1","body":{"state":"ok","paragraphs":["Collect database evidence for the alert and record the three most likely causes."]},"conditions":{"state":"unread","lines":[]},"history":["Attempted once.","The last attempt ended well.","The engine recorded: exit:0."],"conversation":"","primary":[{"label":"Holds up","value":"1 task: Rank the causes across the three diagnostics and write the incident summary. (done)."},{"label":"Doing it","value":"No worker is on it"},{"label":"Last change","value":"just now","title":"2026-11-26T10:17:08.004774Z"}],"more":[{"label":"Task id","value":"tsk_a967bb1df53c4df7b44f7f130d31fcc1","mono":true},{"label":"Node key","value":"diag-db","mono":true},{"label":"Engine state","value":"done","mono":true},{"label":"Contract","value":"The pinned contract is not readable through this engine's read commands."},{"label":"Conversation","value":"The mirror link was not read through this engine's read commands."},{"label":"Phase","value":"ended","mono":true},{"label":"Slot","value":"0 of 2","mono":true},{"label":"Runner","value":"rnr_abd38237b2d84bb4b8890119bd8fe538 (slot 0)","mono":true},{"label":"Created","value":"2026-11-26T10:17:06.585088Z","mono":true},{"label":"Updated","value":"2026-11-26T10:17:08.004774Z","mono":true},{"label":"Attempts","value":"1 run; last ok"},{"label":"Attempt id","value":"att_27bd5c396c4f480ab917820003bfe4e8","mono":true},{"label":"Attempt number","value":"1","mono":true},{"label":"End evidence","value":"exit:0","mono":true},{"label":"Principal","value":"person:local","mono":true}],"notes":[],"wait":null,"hold":null},"tsk_bf8efdb5a1564376b21874861d0ebbba":{"dialog":"d-tsk_bf8efdb5a1564376b21874861d0ebbba","body":{"state":"ok","paragraphs":["Collect network evidence for the alert and record the three most likely causes."]},"conditions":{"state":"unread","lines":[]},"history":["Attempted once.","The last attempt ended well.","The engine recorded: exit:0."],"conversation":"","primary":[{"label":"Holds up","value":"1 task: Rank the causes across the three diagnostics and write the incident summary. (done)."},{"label":"Doing it","value":"No worker is on it"},{"label":"Last change","value":"just now","title":"2026-11-26T10:17:08.216109Z"}],"more":[{"label":"Task id","value":"tsk_bf8efdb5a1564376b21874861d0ebbba","mono":true},{"label":"Node key","value":"diag-net","mono":true},{"label":"Engine state","value":"done","mono":true},{"label":"Contract","value":"The pinned contract is not readable through this engine's read commands."},{"label":"Conversation","value":"The mirror link was not read through this engine's read commands."},{"label":"Phase","value":"ended","mono":true},{"label":"Slot","value":"0 of 2","mono":true},{"label":"Runner","value":"rnr_abd38237b2d84bb4b8890119bd8fe538 (slot 0)","mono":true},{"label":"Created","value":"2026-11-26T10:17:06.585432Z","mono":true},{"label":"Updated","value":"2026-11-26T10:17:08.216109Z","mono":true},{"label":"Attempts","value":"1 run; last ok"},{"label":"Attempt id","value":"att_10d2df6dff13443cad728c117f948936","mono":true},{"label":"Attempt number","value":"1","mono":true},{"label":"End evidence","value":"exit:0","mono":true},{"label":"Principal","value":"person:local","mono":true}],"notes":[],"wait":null,"hold":null},"tsk_0cb77b7c30df4ac0aabdb4730441da8b":{"dialog":"d-tsk_0cb77b7c30df4ac0aabdb4730441da8b","body":{"state":"ok","paragraphs":["Rank the causes across the three diagnostics and write the incident summary."]},"conditions":{"state":"unread","lines":[]},"history":["Attempted once.","The last attempt ended well.","The engine recorded: exit:0."],"conversation":"","primary":[{"label":"Waits for","value":"Collect network evidence for the alert and record the three most likely causes. (done), Collect host-level evidence for the alert and record the three most likely causes. (done) and Collect database evidence for the alert and record the three most likely causes. (done)."},{"label":"Holds up","value":"1 task: The on-call owner chooses remediation, rollback or wait-and-watch. (done)."},{"label":"Doing it","value":"No worker is on it"},{"label":"Last change","value":"just now","title":"2026-11-26T10:17:08.438835Z"}],"more":[{"label":"Task id","value":"tsk_0cb77b7c30df4ac0aabdb4730441da8b","mono":true},{"label":"Node key","value":"summarise","mono":true},{"label":"Engine state","value":"done","mono":true},{"label":"Contract","value":"The pinned contract is not readable through this engine's read commands."},{"label":"Conversation","value":"The mirror link was not read through this engine's read commands."},{"label":"Phase","value":"ended","mono":true},{"label":"Slot","value":"0 of 2","mono":true},{"label":"Runner","value":"rnr_abd38237b2d84bb4b8890119bd8fe538 (slot 0)","mono":true},{"label":"Created","value":"2026-11-26T10:17:06.585786Z","mono":true},{"label":"Updated","value":"2026-11-26T10:17:08.438835Z","mono":true},{"label":"Attempts","value":"1 run; last ok"},{"label":"Attempt id","value":"att_0133832f7c6348279e3e76a5fe7dbc7a","mono":true},{"label":"Attempt number","value":"1","mono":true},{"label":"End evidence","value":"exit:0","mono":true},{"label":"Principal","value":"person:local","mono":true}],"notes":[],"wait":null,"hold":null},"tsk_c6d6e0acbab24d0b9516cb9334ea7b36":{"dialog":"d-tsk_c6d6e0acbab24d0b9516cb9334ea7b36","body":{"state":"ok","paragraphs":["The on-call owner chooses remediation, rollback or wait-and-watch."]},"conditions":{"state":"unread","lines":[]},"history":[],"conversation":"","primary":[{"label":"Waits for","value":"Rank the causes across the three diagnostics and write the incident summary. (done)."},{"label":"Holds up","value":"1 task: Carry out the on-call owner's choice and record its effect on the alert; a watch verdict records a no-op."},{"label":"Last change","value":"just now","title":"2026-11-26T10:17:08.438900Z"}],"more":[{"label":"Task id","value":"tsk_c6d6e0acbab24d0b9516cb9334ea7b36","mono":true},{"label":"Node key","value":"call","mono":true},{"label":"Engine state","value":"waiting","mono":true},{"label":"Contract","value":"The pinned contract is not readable through this engine's read commands."},{"label":"Conversation","value":"The mirror link was not read through this engine's read commands."},{"label":"Created","value":"2026-11-26T10:17:06.586829Z","mono":true},{"label":"Updated","value":"2026-11-26T10:17:08.438900Z","mono":true},{"label":"Attempts","value":"0 runs"},{"label":"Wait reason","value":"review","mono":true},{"label":"Wait cause","value":"none","mono":true}],"notes":["The engine did not report an owner and when it started for this wait."],"wait":{"cause":"none","ended_by":null,"escalation_level":null,"expires_at":null,"opened_at":null,"opened_by_attempt":null,"owner":null,"reason":"review","resume_at":null},"hold":null},"tsk_84cb8b342f944af094cabdac775193fb":{"dialog":"d-tsk_84cb8b342f944af094cabdac775193fb","body":{"state":"ok","paragraphs":["Carry out the on-call owner's choice and record its effect on the alert; a watch verdict records a no-op."]},"conditions":{"state":"unread","lines":[]},"history":[],"conversation":"","primary":[{"label":"Waits for","value":"The on-call owner chooses remediation, rollback or wait-and-watch."},{"label":"Last change","value":"just now","title":"2026-11-26T10:17:06.587334Z"}],"more":[{"label":"Task id","value":"tsk_84cb8b342f944af094cabdac775193fb","mono":true},{"label":"Node key","value":"remediate","mono":true},{"label":"Engine state","value":"blocked","mono":true},{"label":"Contract","value":"The pinned contract is not readable through this engine's read commands."},{"label":"Conversation","value":"The mirror link was not read through this engine's read commands."},{"label":"Created","value":"2026-11-26T10:17:06.587334Z","mono":true},{"label":"Updated","value":"2026-11-26T10:17:06.587334Z","mono":true},{"label":"Attempts","value":"0 runs"}],"notes":[],"wait":null,"hold":null}}}</script>
+  <script type="application/json" id="board-data">{"tree_state":"open","scopes":{"":{"lanes":[{"lane":"waiting-for-someone","tasks":["tsk_c6d6e0acbab24d0b9516cb9334ea7b36"]},{"lane":"waiting-for-other-work","tasks":["tsk_84cb8b342f944af094cabdac775193fb"]},{"lane":"done","tasks":["tsk_a920981a32214910861dea0bf3484121","tsk_a967bb1df53c4df7b44f7f130d31fcc1","tsk_bf8efdb5a1564376b21874861d0ebbba","tsk_0cb77b7c30df4ac0aabdb4730441da8b"]}],"empty":5,"edges":[{"from":"tsk_bf8efdb5a1564376b21874861d0ebbba","to":"tsk_0cb77b7c30df4ac0aabdb4730441da8b","kind":"blocked_by"},{"from":"tsk_a920981a32214910861dea0bf3484121","to":"tsk_0cb77b7c30df4ac0aabdb4730441da8b","kind":"blocked_by"},{"from":"tsk_a967bb1df53c4df7b44f7f130d31fcc1","to":"tsk_0cb77b7c30df4ac0aabdb4730441da8b","kind":"blocked_by"},{"from":"tsk_0cb77b7c30df4ac0aabdb4730441da8b","to":"tsk_c6d6e0acbab24d0b9516cb9334ea7b36","kind":"blocked_by"},{"from":"tsk_c6d6e0acbab24d0b9516cb9334ea7b36","to":"tsk_84cb8b342f944af094cabdac775193fb","kind":"blocked_by"}],"details":null},"diag-host":{"lanes":[],"empty":8,"edges":[],"details":{"dialog":"d-tsk_a920981a32214910861dea0bf3484121","task":"tsk_a920981a32214910861dea0bf3484121"}},"diag-db":{"lanes":[],"empty":8,"edges":[],"details":{"dialog":"d-tsk_a967bb1df53c4df7b44f7f130d31fcc1","task":"tsk_a967bb1df53c4df7b44f7f130d31fcc1"}},"diag-net":{"lanes":[],"empty":8,"edges":[],"details":{"dialog":"d-tsk_bf8efdb5a1564376b21874861d0ebbba","task":"tsk_bf8efdb5a1564376b21874861d0ebbba"}},"summarise":{"lanes":[],"empty":8,"edges":[],"details":{"dialog":"d-tsk_0cb77b7c30df4ac0aabdb4730441da8b","task":"tsk_0cb77b7c30df4ac0aabdb4730441da8b"}},"call":{"lanes":[],"empty":8,"edges":[],"details":{"dialog":"d-tsk_c6d6e0acbab24d0b9516cb9334ea7b36","task":"tsk_c6d6e0acbab24d0b9516cb9334ea7b36"}},"remediate":{"lanes":[],"empty":8,"edges":[],"details":{"dialog":"d-tsk_84cb8b342f944af094cabdac775193fb","task":"tsk_84cb8b342f944af094cabdac775193fb"}}},"rows":{"tsk_a920981a32214910861dea0bf3484121":{"dialog":"d-tsk_a920981a32214910861dea0bf3484121","body":{"state":"empty","paragraphs":[]},"conditions":{"state":"unread","lines":[]},"history":["Attempted once.","The last attempt ended well.","The engine recorded: exit:0."],"conversation":"","primary":[{"label":"Holds up","value":"1 task: Rank the causes across the three diagnostics and write the incident summary. (done)."},{"label":"Doing it","value":"No worker is on it"},{"label":"Last change","value":"just now"}],"more":[{"label":"State","value":"Done"},{"label":"Contract","value":"The pinned contract is not readable through this engine's read commands."},{"label":"Conversation","value":"The mirror link was not read through this engine's read commands."},{"label":"Created","value":"26 Nov 2026, 10:17"},{"label":"Updated","value":"26 Nov 2026, 10:17"},{"label":"Attempts","value":"Attempted once"}],"notes":[]},"tsk_a967bb1df53c4df7b44f7f130d31fcc1":{"dialog":"d-tsk_a967bb1df53c4df7b44f7f130d31fcc1","body":{"state":"empty","paragraphs":[]},"conditions":{"state":"unread","lines":[]},"history":["Attempted once.","The last attempt ended well.","The engine recorded: exit:0."],"conversation":"","primary":[{"label":"Holds up","value":"1 task: Rank the causes across the three diagnostics and write the incident summary. (done)."},{"label":"Doing it","value":"No worker is on it"},{"label":"Last change","value":"just now"}],"more":[{"label":"State","value":"Done"},{"label":"Contract","value":"The pinned contract is not readable through this engine's read commands."},{"label":"Conversation","value":"The mirror link was not read through this engine's read commands."},{"label":"Created","value":"26 Nov 2026, 10:17"},{"label":"Updated","value":"26 Nov 2026, 10:17"},{"label":"Attempts","value":"Attempted once"}],"notes":[]},"tsk_bf8efdb5a1564376b21874861d0ebbba":{"dialog":"d-tsk_bf8efdb5a1564376b21874861d0ebbba","body":{"state":"empty","paragraphs":[]},"conditions":{"state":"unread","lines":[]},"history":["Attempted once.","The last attempt ended well.","The engine recorded: exit:0."],"conversation":"","primary":[{"label":"Holds up","value":"1 task: Rank the causes across the three diagnostics and write the incident summary. (done)."},{"label":"Doing it","value":"No worker is on it"},{"label":"Last change","value":"just now"}],"more":[{"label":"State","value":"Done"},{"label":"Contract","value":"The pinned contract is not readable through this engine's read commands."},{"label":"Conversation","value":"The mirror link was not read through this engine's read commands."},{"label":"Created","value":"26 Nov 2026, 10:17"},{"label":"Updated","value":"26 Nov 2026, 10:17"},{"label":"Attempts","value":"Attempted once"}],"notes":[]},"tsk_0cb77b7c30df4ac0aabdb4730441da8b":{"dialog":"d-tsk_0cb77b7c30df4ac0aabdb4730441da8b","body":{"state":"empty","paragraphs":[]},"conditions":{"state":"unread","lines":[]},"history":["Attempted once.","The last attempt ended well.","The engine recorded: exit:0."],"conversation":"","primary":[{"label":"Waits for","value":"Collect network evidence for the alert and record the three most likely causes. (done), Collect host-level evidence for the alert and record the three most likely causes. (done) and Collect database evidence for the alert and record the three most likely causes. (done)."},{"label":"Holds up","value":"1 task: The on-call owner chooses remediation, rollback or wait-and-watch. (done)."},{"label":"Doing it","value":"No worker is on it"},{"label":"Last change","value":"just now"}],"more":[{"label":"State","value":"Done"},{"label":"Contract","value":"The pinned contract is not readable through this engine's read commands."},{"label":"Conversation","value":"The mirror link was not read through this engine's read commands."},{"label":"Created","value":"26 Nov 2026, 10:17"},{"label":"Updated","value":"26 Nov 2026, 10:17"},{"label":"Attempts","value":"Attempted once"}],"notes":[]},"tsk_c6d6e0acbab24d0b9516cb9334ea7b36":{"dialog":"d-tsk_c6d6e0acbab24d0b9516cb9334ea7b36","body":{"state":"empty","paragraphs":[]},"conditions":{"state":"unread","lines":[]},"history":[],"conversation":"","primary":[{"label":"Waits for","value":"Rank the causes across the three diagnostics and write the incident summary. (done)."},{"label":"Holds up","value":"1 task: Carry out the on-call owner's choice and record its effect on the alert; a watch verdict records a no-op."},{"label":"Last change","value":"just now"}],"more":[{"label":"State","value":"Waiting on a verdict"},{"label":"Contract","value":"The pinned contract is not readable through this engine's read commands."},{"label":"Conversation","value":"The mirror link was not read through this engine's read commands."},{"label":"Created","value":"26 Nov 2026, 10:17"},{"label":"Updated","value":"26 Nov 2026, 10:17"},{"label":"Attempts","value":"Not attempted"}],"notes":["The engine did not report an owner and when it started for this wait."]},"tsk_84cb8b342f944af094cabdac775193fb":{"dialog":"d-tsk_84cb8b342f944af094cabdac775193fb","body":{"state":"empty","paragraphs":[]},"conditions":{"state":"unread","lines":[]},"history":[],"conversation":"","primary":[{"label":"Waits for","value":"The on-call owner chooses remediation, rollback or wait-and-watch."},{"label":"Last change","value":"just now"}],"more":[{"label":"State","value":"Can't start yet"},{"label":"Contract","value":"The pinned contract is not readable through this engine's read commands."},{"label":"Conversation","value":"The mirror link was not read through this engine's read commands."},{"label":"Created","value":"26 Nov 2026, 10:17"},{"label":"Updated","value":"26 Nov 2026, 10:17"},{"label":"Attempts","value":"Not attempted"}],"notes":[]}}}</script>
   <footer class="foot">
   <details class="provenance">
-    <summary>Where this page came from</summary>
-    <p>Fixture capture on <time datetime="2026-11-26T10:17:09Z">26 Nov 2026, 10:17</time>.</p>
-    <p>Engine <span class="mono">c4ccf1e</span>, schema 8.</p>
-    <p>Read with: <span class="mono">task graph --project engine-board --tree &lt;root_task_id&gt; --json</span>, <span class="mono">task status &lt;every tree task id&gt; --json</span>, <span class="mono">task project show --project engine-board --json</span>, <span class="mono">task runner list --project engine-board --json</span>, <span class="mono">task store check --json (schema revision only)</span></p>
-    <p>Built from a playbook manifest: 1 engine step (<span class="mono">$emit</span>) is created with the tree, not work, and the lanes and counts leave it out.</p>
-    
-    <p>Not reached in this read: draft, failed, cancelled, skipped.</p>
+    <summary><span class="prov-mark" aria-hidden="true"></span>Where this page came from</summary>
+    <p>This page was built from a saved engine capture read on 26 Nov 2026, 10:17, using release c4ccf1e.</p>
+    <p>1 engine step is part of the tree itself, not work, so the lanes and counts leave it out.</p>
   </details>
 </footer>
 </main>
@@ -795,12 +845,12 @@ html.js .nojs-tree { display: none; }
       item.appendChild(anchor);
     }
     if (scope === null) {
-      current('All work');
+      current('All tasks');
     } else {
       var home = entry();
       var homeLink = document.createElement('a');
       homeLink.href = '#board';
-      homeLink.textContent = 'All work';
+      homeLink.textContent = 'All tasks';
       home.appendChild(homeLink);
       var chain = [];
       var parent = scope.getAttribute('data-parent');
@@ -830,7 +880,7 @@ html.js .nojs-tree { display: none; }
     main.className = 'scope-main';
     var heading = document.createElement('h1');
     if (scope === null) {
-      heading.textContent = 'All work';
+      heading.textContent = 'All tasks';
     } else {
       appendTitle(heading, scope);
     }
@@ -914,9 +964,20 @@ html.js .nojs-tree { display: none; }
     var card = document.createElement('article');
     card.className = 'card';
     card.setAttribute('data-task', row.getAttribute('data-task'));
+    card.setAttribute('data-dialog', row.getAttribute('data-dialog'));
     card.setAttribute('data-state', state);
     card.setAttribute('data-lane', lane);
     card.setAttribute('data-phase', row.getAttribute('data-phase') || '');
+
+    // The whole card is the target. One focusable button covers it, so a click
+    // away from the title and Enter on a focused card open the same detail.
+    var open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'card-open';
+    open.setAttribute('data-dialog', row.getAttribute('data-dialog'));
+    open.setAttribute('data-task', row.getAttribute('data-task'));
+    open.setAttribute('aria-label', 'Facts for ' + titleOf(row));
+    card.appendChild(open);
 
     var title = document.createElement('h3');
     title.className = 'card-title';
@@ -925,10 +986,8 @@ html.js .nojs-tree { display: none; }
       enter = document.createElement('a');
       enter.href = '#board' + encodeKey(row.getAttribute('data-key'));
     } else {
-      enter = document.createElement('button');
-      enter.type = 'button';
-      enter.setAttribute('data-dialog', row.getAttribute('data-dialog'));
-      enter.setAttribute('data-task', row.getAttribute('data-task'));
+      // The card's own overlay is the control; the title is its text.
+      enter = document.createElement('span');
     }
     enter.className = 'enter';
     appendTitle(enter, row);
@@ -1166,8 +1225,8 @@ html.js .nojs-tree { display: none; }
 
   function setDocumentTitle(scope) {
     var page = document.body.getAttribute('data-page');
-    var suffix = page === 'list' ? 'Engine board — everything' : 'Engine board';
-    var name = scope === null ? 'All work' : titleOf(scope);
+    var suffix = 'Engine board';
+    var name = scope === null ? 'All tasks' : titleOf(scope);
     document.title = name + ' · ' + suffix;
   }
 
@@ -1234,24 +1293,6 @@ html.js .nojs-tree { display: none; }
   function hideScrim() {
     var scrim = document.getElementById('scrim');
     if (scrim) scrim.hidden = true;
-  }
-
-  function rawSection(inner, data) {
-    var parts = [];
-    if (data.wait !== null && data.wait !== undefined) parts.push(['Raw wait', data.wait]);
-    if (data.hold !== null && data.hold !== undefined) parts.push(['Raw hold', data.hold]);
-    if (parts.length === 0) return;
-    var section = document.createElement('section');
-    section.className = 'raw';
-    parts.forEach(function (part) {
-      var heading = document.createElement('h3');
-      heading.textContent = part[0];
-      var pre = document.createElement('pre');
-      pre.textContent = JSON.stringify(part[1], null, 2);
-      section.appendChild(heading);
-      section.appendChild(pre);
-    });
-    inner.appendChild(section);
   }
 
   function closeSheet(sheet) {
@@ -1408,7 +1449,8 @@ html.js .nojs-tree { display: none; }
     close.setAttribute('aria-label', 'Close details');
     close.textContent = 'Close';
     head.appendChild(close);
-    inner.appendChild(head);
+    // The header is a sibling of the scrolling body, so Close stays put.
+    sheet.appendChild(head);
 
     if (row) {
       inner.appendChild(
@@ -1443,21 +1485,23 @@ html.js .nojs-tree { display: none; }
     });
     appendHistory(inner, data);
     appendConversation(inner, data);
-    var hasMore =
-      (data.more && data.more.length > 0) ||
-      (data.wait !== null && data.wait !== undefined) ||
-      (data.hold !== null && data.hold !== undefined);
+    // The panel's More is human too: no id, no enum and no ISO string. The raw
+    // read values stay in the page's data block for a developer, not here.
+    var hasMore = data.more && data.more.length > 0;
     if (hasMore) {
       var more = document.createElement('details');
       more.className = 'sheet-more';
       var summary = document.createElement('summary');
-      summary.textContent = 'More';
+      var mark = document.createElement('span');
+      mark.className = 'more-mark';
+      mark.setAttribute('aria-hidden', 'true');
+      summary.appendChild(mark);
+      summary.appendChild(document.createTextNode('More'));
       more.appendChild(summary);
       var moreFacts = document.createElement('dl');
       moreFacts.className = 'facts';
       moreFacts.innerHTML = sheetFieldsHtml(data.more || []);
       more.appendChild(moreFacts);
-      rawSection(more, data);
       inner.appendChild(more);
     }
     sheet.appendChild(inner);
