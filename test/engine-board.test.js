@@ -851,11 +851,11 @@ test('an empty read is the only case that says the tree has no tasks', () => {
   );
   assert.equal(model.nodes_read, 0);
   assert.equal(model.total, 0);
-  const html = renderBoardPage(model);
-  assert.ok(html.includes('No tasks yet.'));
-  assert.equal(html.includes('No tasks in this tree'), false);
-  assert.equal(html.includes('0 tasks'), false);
-  assert.equal(html.includes('could not be placed'), false);
+  const text = paintedText(renderBoardPage(model));
+  assert.ok(text.includes('No tasks yet.'));
+  assert.equal(text.includes('No tasks in this tree'), false);
+  assert.equal(text.includes('0 tasks'), false);
+  assert.equal(text.includes('could not be placed'), false);
 });
 
 test('a task without a status row is flagged as missing a status', () => {
@@ -963,23 +963,27 @@ test('containment is the rollup over children on a three-level tree', () => {
     done: 0,
     archived: 0,
   });
+  // The progress line counts the one card at this level; the three
+  // descendants are the container's own rollup, not a second denominator.
   assert.deepEqual(progress(model.roots), {
-    done: 1,
+    done: 0,
     failed: 0,
     cancelled: 0,
     skipped: 0,
-    total: 4,
+    total: 1,
     archived: 0,
   });
-  // The renderer prints the same numbers the rollup returns.
+  // The renderer prints the same numbers the rollup returns. A lone root opens
+  // on its own children, so the page counts those two cards.
   const html = renderBoardPage(model);
-  assert.ok(html.includes('3 inside · 1 done'));
-  assert.ok(html.includes('1 inside · 1 done'));
-  // The panel's Inside field uses the same rollup, not the level's row count.
+  assert.ok(html.includes('<strong>0 of 2</strong> done'));
+  assert.ok(html.includes('1 task · 1 done'));
+  assert.ok(html.includes('3 tasks · 1 done'));
+  // The panel's Contains field uses the same rollup, not the level's row count.
   assert.equal(
-    detailFields(byKey.get('alpha'), model).find((field) => field.label === 'Inside')
+    detailFields(byKey.get('alpha'), model).find((field) => field.label === 'Contains')
       .value,
-    '3 inside · 1 done',
+    '3 tasks · 1 done',
   );
 });
 
@@ -1368,7 +1372,7 @@ test('the detail panel leads with the plain facts and folds the machine record',
       'Attempts',
     ],
   );
-  assert.equal(more('State').value, 'Waiting on a verdict');
+  assert.equal(more('State').value, 'Waiting for someone');
   // Ruling 2: the unread description and contract are machine facts, so they
   // moved behind More instead of being first-screen empty sections.
   assert.equal(
@@ -1839,14 +1843,16 @@ test('archived rows stay in the tree, labelled, and out of the live count', () =
   assert.equal(model.roots[0].archived_at, null);
   assert.equal(model.roots[0].children[0].archived_at, archivedAt);
 
-  // Never `of N`: archived work is named beside the live count.
+  // Never `of N`: archived work is named beside the live count. The two
+  // top-level cards are the denominator; the archived child is the container's
+  // own count, not a third card.
   assert.deepEqual(progress(model.roots), {
     done: 1,
     failed: 0,
     cancelled: 0,
     skipped: 0,
-    total: 2,
-    archived: 2,
+    total: 1,
+    archived: 1,
   });
   const byKey = new Map(flattenTree(model.roots).map((row) => [row.node_key, row]));
   // Archived descendants are their own bucket, not live `inside` work.
@@ -1857,8 +1863,9 @@ test('archived rows stay in the tree, labelled, and out of the live count', () =
   });
 
   const html = renderBoardPage(model);
-  assert.ok(html.includes('1 of 2</strong> done'));
-  assert.ok(html.includes('· 2 archived'));
+  assert.ok(html.includes('1 of 1</strong> done'));
+  assert.ok(html.includes('· 1 archived'));
+  assert.ok(html.includes('1 task · 0 done · 1 archived'));
   assert.ok(html.includes('data-tree-state="archived"'));
   assert.ok(html.includes("DATA.tree_state === 'archived'"));
   // Labelled, never hidden.
@@ -1887,10 +1894,11 @@ test('a tree with only archived rows says no live tasks, not no tasks', () => {
     total: 0,
     archived: 1,
   });
-  const html = renderBoardPage(model);
-  assert.ok(html.includes('No live tasks'));
-  assert.ok(html.includes('· 1 archived'));
-  assert.equal(html.includes('No tasks in this tree'), false);
+  // The List draws every level, so its one count line is the top level's.
+  const text = paintedText(renderListPage(model));
+  assert.ok(text.includes('No live tasks'));
+  assert.ok(text.includes('· 1 archived'));
+  assert.equal(text.includes('No tasks in this tree'), false);
 });
 
 test('a row whose payload carried no title says so instead of passing the key off as one', () => {
@@ -2033,17 +2041,17 @@ test('a container with only archived work leads with the archived count', () => 
   );
   assert.equal(containment(row).inside, 0);
   assert.equal(
-    detailFields(row, model).find((field) => field.label === 'Inside').value,
-    '2 archived inside · no live work',
+    detailFields(row, model).find((field) => field.label === 'Contains').value,
+    '2 archived · no live work',
   );
   assert.equal(
     boardData(model).rows.box.contained,
-    '2 archived inside · no live work',
+    '2 archived · no live work',
   );
   const html = renderBoardPage(model);
   assert.ok(
     html.includes(
-      '<span class="btn-label">2 archived inside · no live work</span>',
+      '<span class="btn-label">2 archived · no live work</span>',
     ),
   );
 });
@@ -2062,7 +2070,7 @@ test('the container counts line is a facts button, named for what it opens', () 
   const html = renderBoardPage(model);
   assert.ok(
     html.includes(
-      '<button type="button" class="row-count" data-dialog="d-box" data-task="box" aria-label="Facts for Box of work, 2 inside · 1 done"><span class="btn-label">2 inside · 1 done</span></button>',
+      '<button type="button" class="row-count" data-dialog="d-box" data-task="box" aria-label="Facts for Box of work, 2 tasks · 1 done"><span class="btn-label">2 tasks · 1 done</span></button>',
     ),
   );
   // A title that was read costs no page bytes and no flag.
@@ -2092,7 +2100,7 @@ test('the page data carries the title fact and the scope facts target', () => {
     task: 'a',
   });
   assert.equal(data.scopes[''].details, null);
-  assert.equal(data.rows.box.contained, '1 inside · 0 done');
+  assert.equal(data.rows.box.contained, '1 task · 0 done');
   // A leaf draws no counts line, so it carries no contained string.
   assert.equal('contained' in data.rows.a, false);
 });
@@ -3055,7 +3063,10 @@ test('defect 7: the sheet carries no id and no ISO string', () => {
   const facts = sheetFieldsHtml(detailSections(row, model).more);
   assert.equal(/tsk_|att_|rnr_|person:|\d{4}-\d\d-\d\dT/.test(facts), false);
   assert.equal(facts.includes('Engine state'), false);
-  assert.ok(facts.includes('Draft'));
+  // The sheet says what the card says; the engine's own word for a draft is
+  // not copy.
+  assert.ok(facts.includes('Not started'));
+  assert.equal(/draft/i.test(facts), false);
 });
 
 test('defect 8: both disclosures carry a marker and a pointer', () => {
@@ -3247,4 +3258,118 @@ test('defect 6: an empty read renders one sentence and the add row', () => {
   assert.equal(plainText.includes('Add the first one above'), false);
   assert.equal(plain.includes('<form'), false, 'the artefact carries no controls');
   assert.equal(plain.includes('name="title"'), false);
+});
+
+// ------------------------------------------------------- round 27 regressions
+// Five finish defects: a denominator that counted hidden nested work, the
+// engine's word for Draft behind More, an inside count repeating its label, a
+// scriptless page claiming the Board while drawing the list, and a field cap
+// that hid the server's own refusal sentence.
+
+function round27Model() {
+  return buildTree(
+    snapshotOf({
+      nodes: [
+        node('p', 'parent', 'draft', null, { title: 'Plan the garden' }),
+        node('c', 'parent/child', 'done', 'p', { title: 'Buy the seeds' }),
+        node('s', 'second', 'ready', null, { title: 'Call the neighbour' }),
+        node('d', 'third', 'done', null, { title: 'Book the skip' }),
+      ],
+    }),
+  );
+}
+
+test('round 27 defect 1: the denominator is the cards a person can see', () => {
+  const model = round27Model();
+  assert.equal(model.roots.length, 3);
+  // Three cards are drawn; the done child is shown inside its parent, not in
+  // the header figure.
+  assert.deepEqual(progress(model.roots), {
+    done: 1,
+    failed: 0,
+    cancelled: 0,
+    skipped: 0,
+    total: 3,
+    archived: 0,
+  });
+  const html = renderBoardPage(model);
+  assert.ok(
+    html.includes('<strong>1 of 3</strong> done'),
+    'the progress denominator is the same three cards',
+  );
+  // The level line is built by the inline script from the same root rows; the
+  // page test measures the painted header.
+  assert.equal(model.roots.length, 3, 'the header level has three cards');
+  assert.equal(html.includes('1 of 4'), false, 'the nested child is not a fourth card');
+  const plan = lanePlan(model.roots);
+  const laneSum = plan.lanes.reduce((sum, lane) => sum + lane.cards.length, 0);
+  assert.equal(laneSum, 3, 'the lanes hold the same three cards');
+  // The nested done task is still visible, inside its parent.
+  assert.ok(html.includes('1 task · 1 done'));
+});
+
+test('round 27 defect 2: the sheet calls Draft what the card calls it', () => {
+  const model = round27Model();
+  const draft = model.roots.find((row) => row.node_key === 'parent');
+  const state = detailSections(draft, model).more.find(
+    (field) => field.label === 'State',
+  );
+  assert.equal(state.value, 'Not started');
+  // The engine's word for the same state is not copy anywhere on the page.
+  assert.equal(/draft/i.test(paintedText(renderBoardPage(model))), false);
+});
+
+test('round 27 defect 3: an inside count never repeats its label', () => {
+  const model = round27Model();
+  const parent = model.roots.find((row) => row.node_key === 'parent');
+  const contains = detailSections(parent, model).primary.find(
+    (field) => field.label === 'Contains',
+  );
+  assert.equal(contains.value, '1 task · 1 done');
+  assert.equal(/inside/i.test(contains.value), false, 'the label is the only place');
+  assert.equal(
+    detailFields(parent, model).some((field) => field.label === 'Inside'),
+    false,
+    'the old label is gone',
+  );
+  const leaf = model.roots.find((row) => row.node_key === 'second');
+  assert.equal(
+    detailSections(leaf, model).primary.some((field) => field.label === 'Contains'),
+    false,
+    'a task that holds nothing draws no row',
+  );
+  // The exact words the review asked for: one not-done child.
+  const held = buildTree(
+    snapshotOf({
+      nodes: [
+        node('p', 'parent', 'ready', null, { title: 'Parent' }),
+        node('c', 'parent/child', 'draft', 'p', { title: 'Child' }),
+      ],
+    }),
+  );
+  assert.equal(
+    detailSections(held.roots[0], held).primary.find(
+      (field) => field.label === 'Contains',
+    ).value,
+    '1 task · 0 done',
+  );
+  const html = renderBoardPage(model);
+  const text = paintedText(html);
+  assert.ok(text.includes('1 task · 1 done'), 'the card uses the same words');
+  assert.equal(/inside/i.test(text), false, 'no inside count remains');
+});
+
+test('round 27 defect 4: with scripting off the Board claims no tab', () => {
+  const html = renderBoardPage(round27Model());
+  assert.match(
+    html,
+    /html:not\(\.js\) body\[data-page="board"\] \.views \{ display: none; \}/,
+  );
+});
+
+test('round 27 defect 5: the title field leaves length to the server', () => {
+  const html = renderBoardPage(round27Model(), { served: true });
+  assert.ok(html.includes('name="title"'), 'the add field is present');
+  assert.equal(/<input[^>]*name="title"[^>]*maxlength=/.test(html), false);
+  assert.equal(html.includes('maxlength='), false, 'no cap pre-empts the server');
 });

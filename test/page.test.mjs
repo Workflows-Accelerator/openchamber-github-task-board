@@ -573,7 +573,7 @@ test(
     // 1a: the root chip is gone; the level line names both classes.
     assert.equal(loaded.rootChips, 0, 'no root task count chip');
     assert.equal(loaded.level, '3 tasks');
-    assert.equal(loaded.progress, '1 of 5 done · 1 set aside · 4 archived');
+    assert.equal(loaded.progress, '0 of 3 done');
     // Slice 8: the top level draws no line, and the word at top left is home.
     assert.equal(loaded.edges, 0, 'no in-level edge at the top');
     assert.deepEqual(loaded.home, { text: 'Engine board', href: 'index.html#board', underline: '1px' });
@@ -669,12 +669,12 @@ test(
     // 1c + 6: the counts line is the container's facts button.
     assert.equal(facts.boxTag, 'BUTTON');
     assert.equal(facts.nestedInLink, false, 'the button is not inside the title link');
-    assert.equal(facts.boxCounts, '2 inside · 1 done · 2 archived');
+    assert.equal(facts.boxCounts, '2 tasks · 1 done · 2 archived');
     assert.equal(
       facts.boxLabel,
-      'Facts for Box of work, 2 inside · 1 done · 2 archived',
+      'Facts for Box of work, 2 tasks · 1 done · 2 archived',
     );
-    assert.equal(facts.emptyCounts, '2 archived inside · no live work');
+    assert.equal(facts.emptyCounts, '2 archived · no live work');
     // 7: the title-missing branch runs in the page, from the data block.
     assert.equal(facts.titleMissing, 'title not read');
 
@@ -723,9 +723,9 @@ test(
     // Slice 6: the first screen is plain, the machine record is one fold down.
     // Ruling 1: the boundary edge that is not drawn also means the container
     // holds Alpha up, so that fact leads beside its own counts.
-    assert.deepEqual(opened.labels, ['Holds up', 'Inside']);
+    assert.deepEqual(opened.labels, ['Holds up', 'Contains']);
     assert.equal(opened.facts['Holds up'], '1 task: Alpha.');
-    assert.equal(opened.facts.Inside, '2 inside · 1 done · 2 archived');
+    assert.equal(opened.facts.Contains, '2 tasks · 1 done · 2 archived');
     // Ruling 2: the container's status was not read, so its description,
     // contract, history and conversation are not four empty sections.
     assert.deepEqual(opened.sections, {
@@ -763,7 +763,7 @@ test(
     })()`);
     // More is human: a state word, no id, no key, no engine enum, no ISO.
     assert.ok(more.labels.includes('State'));
-    assert.equal(more.facts.State, 'Ready to start');
+    assert.equal(more.facts.State, 'Can start now');
     assert.equal(more.labels.includes('Task id'), false);
     assert.equal(more.labels.includes('Node key'), false);
     assert.equal(/\btsk_|rest_state|ready\b/.test(Object.values(more.facts).join(' ')), false);
@@ -808,7 +808,7 @@ test(
     // The level line counts what is drawn and names archived work; it never
     // counts empty lanes.
     assert.equal(scope.level, '4 tasks · 2 archived');
-    assert.equal(scope.chip, '2 inside · 1 done · 2 archived');
+    assert.equal(scope.chip, '2 tasks · 1 done · 2 archived');
     assert.equal(scope.details, true, 'the scope header still has Details');
     // On the Board the Here marker lives in the hidden list tree; it is set
     // there for the row the List view will show when it is opened.
@@ -1123,7 +1123,7 @@ test(
     assert.equal(list.page, 'list');
     assert.equal(list.here, 'box');
     assert.equal(list.bar, null, 'the List prints its count once, not under the heading too');
-    assert.equal(list.progress, '1 of 5 done · 1 set aside · 4 archived');
+    assert.equal(list.progress, '0 of 3 done');
 
     // ---- no errors on a page that works ------------------------------------
     assert.deepEqual(await page.evaluate('window.__pageErrors'), []);
@@ -1213,7 +1213,7 @@ test(
     assert.equal(cold.scope, 'box');
     assert.equal(cold.cards, 4);
     assert.equal(cold.level, '4 tasks · 2 archived');
-    assert.equal(cold.progress, '1 of 5 done · 1 set aside · 4 archived');
+    assert.equal(cold.progress, '1 of 2 done · 1 set aside · 2 archived');
     assert.equal(cold.here, 'box');
     assert.equal(cold.title, 'Box of work · Engine board');
     const coldSkin = await page.evaluate(`(function () {
@@ -1591,7 +1591,7 @@ test(
       );
       return facts;
     })()`);
-    assert.equal(raw.State, "Can't start yet", 'the state word is human');
+    assert.equal(raw.State, 'Waiting for other work', 'the state word is human');
     assert.equal('Engine state' in raw, false, 'no engine enum field');
 
     await page.evaluate(`document.querySelector('dialog.sheet[open]').close()`);
@@ -1851,7 +1851,7 @@ test(
     assert.equal(open.expanded, 'true');
     assert.equal(open.ownsList, true, 'aria-controls names a real list');
     assert.equal(open.hidden, false);
-    assert.equal(open.counts, '4 inside · 2 done');
+    assert.equal(open.counts, '4 tasks · 2 done');
     assert.equal(open.countsVisible, true);
     assert.equal(open.leafDisclosure, null, 'a leaf has no disclosure');
     assert.equal(open.leafSpacer, true, 'a leaf keeps the column');
@@ -2498,7 +2498,7 @@ test(
     })()`);
     assert.equal(gate.lane, 'Waiting for someone');
     assert.equal('Wait reason' in gate.more, false, 'no engine wait reason in More');
-    assert.equal(gate.more.State, 'Waiting on a verdict');
+    assert.equal(gate.more.State, 'Waiting for someone');
     assert.equal(gate.facts['Waits for'], 'Rank the causes across the three diagnostics and write the incident summary. (done).');
     await page.evaluate(`document.querySelector('dialog.sheet[open]').close()`);
     await until(
@@ -3938,5 +3938,256 @@ test(
     assert.equal(plain.buttons, 0, 'the artefact carries no button');
     assert.equal(plain.progress, 0, 'the artefact carries no progress bar');
     assert.deepEqual(page.exceptions, []);
+  },
+);
+
+// The round 27 review measured five defects in the real page: a denominator
+// that counted nested work the reader cannot see as a card, the engine's word
+// for Draft behind More, an inside count that repeated its own label, a
+// scriptless page that kept the Board tab while drawing the list, and a field
+// cap that hid the server's refusal sentence.
+test(
+  'round 27: one count, one state word, no repeated label, a true floor and the server refusal',
+  { timeout: 120000 },
+  async (t) => {
+    requireObscura();
+    const model = buildTree({
+      provenance: {
+        source_kind: 'fixture',
+        read_at: '2026-11-28T21:00:00Z',
+        engine_commit: 'round-27',
+        schema_revision: 8,
+        operations: ['task graph --json'],
+        port_only_steps: [],
+        unobserved_states: [],
+      },
+      project: { project_id: 'p', config_revision: 1, max_concurrency: 2 },
+      runners: [],
+      runners_available: false,
+      graph: {
+        nodes: [
+          { task_id: 'parent', node_key: 'parent', rest_state: 'draft', parent_task_id: null, title: 'Plan the garden' },
+          { task_id: 'child', node_key: 'parent/child', rest_state: 'done', parent_task_id: 'parent', title: 'Buy the seeds' },
+          { task_id: 'second', node_key: 'second', rest_state: 'ready', parent_task_id: null, title: 'Call the neighbour' },
+          { task_id: 'third', node_key: 'third', rest_state: 'done', parent_task_id: null, title: 'Book the skip' },
+        ],
+        edges: [],
+      },
+      statuses: [
+        { task_id: 'parent', rest_state: 'draft', phase: null, wait: null, hold: null, handoff_revision: 1, title: 'Plan the garden' },
+        { task_id: 'child', rest_state: 'done', phase: 'ended', wait: null, hold: null, handoff_revision: 1, title: 'Buy the seeds' },
+        { task_id: 'second', rest_state: 'ready', phase: null, wait: null, hold: null, handoff_revision: 1, title: 'Call the neighbour' },
+        { task_id: 'third', rest_state: 'done', phase: 'ended', wait: null, hold: null, handoff_revision: 1, title: 'Book the skip' },
+      ],
+      tree_key: 'tree',
+      root_task_id: null,
+    });
+
+    const stub = await startBoardStub({
+      render: ({ notice, refusal, pathname }) =>
+        pathname === '/plain.html'
+          ? withoutScripts(renderBoardPage(model, { served: true, notice, refusal }))
+          : pathname === '/list.html'
+            ? renderListPage(model, { served: true, notice, refusal })
+            : renderBoardPage(model, { served: true, notice, refusal }),
+    });
+
+    const port = await freePort();
+    const server = spawn(
+      'obscura',
+      ['serve', '--port', String(port), '--allow-private-network'],
+      { stdio: 'ignore' },
+    );
+    let browser;
+    t.after(async () => {
+      browser?.close();
+      server.kill('SIGTERM');
+      await stub.close();
+    });
+
+    const version = await waitForJson(`http://127.0.0.1:${port}/json/version`);
+    browser = connect(version.webSocketDebuggerUrl);
+    await browser.open;
+    const page = await openPage(browser, stub.origin + '/');
+    await page.navigate(stub.origin + '/');
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+
+    await until(
+      page,
+      "document.querySelector('#board-root .card[data-task=\"parent\"]') !== null",
+      'the root scope draws three cards',
+    );
+    const rootView = await page.evaluate(`(function () {
+      var cards = Array.prototype.slice.call(
+        document.querySelectorAll('#board-root .card'),
+      );
+      var laneCards = Array.prototype.slice.call(
+        document.querySelectorAll('#board-root .lane .card'),
+      );
+      var parent = document.querySelector('#board-root .card[data-task="parent"]');
+      return {
+        cards: cards.length,
+        level: document.querySelector('#board-root .level').textContent,
+        progress: document.querySelector('.progress-line').textContent,
+        laneSum: laneCards.length,
+        parentCounts: (parent.querySelector('.row-count') || {}).textContent || null,
+        activeTab: (document.querySelector('.view[aria-current="page"]') || {}).textContent || null,
+      };
+    })()`);
+    // One denominator: the three cards the person can see. The done child is
+    // inside its parent, never a fourth figure in the header.
+    assert.equal(rootView.cards, 3);
+    assert.equal(rootView.level, '3 tasks');
+    assert.equal(rootView.progress, '1 of 3 done');
+    assert.equal(rootView.laneSum, 3, 'the lanes sum to the same three');
+    assert.equal(rootView.parentCounts, '1 task · 1 done');
+    assert.equal(rootView.activeTab, 'Board');
+
+    // ---- the draft task's sheet speaks the card's word ---------------------
+    await page.evaluate(
+      `document.querySelector('#board-root .card[data-task="parent"] .card-open').click()`,
+    );
+    await until(
+      page,
+      "document.querySelector('dialog.sheet[open]') !== null",
+      'the draft task sheet opens',
+    );
+    const draftSheet = await page.evaluate(`(function () {
+      var sheet = document.querySelector('dialog.sheet[open]');
+      var primary = {};
+      sheet.querySelectorAll('.facts-primary dt').forEach(function (dt) {
+        primary[dt.textContent] = dt.nextElementSibling
+          ? dt.nextElementSibling.textContent
+          : null;
+      });
+      return {
+        labels: Object.keys(primary),
+        facts: primary,
+        text: sheet.innerText,
+      };
+    })()`);
+    assert.ok(draftSheet.labels.includes('Contains'));
+    assert.equal(draftSheet.labels.includes('Inside'), false, 'the label is not repeated');
+    assert.equal(draftSheet.facts.Contains, '1 task · 1 done');
+    assert.equal(/inside/i.test(draftSheet.text), false, 'no inside count');
+
+    await page.evaluate(
+      `document.querySelector('dialog.sheet[open] details.sheet-more summary').click()`,
+    );
+    await until(
+      page,
+      "document.querySelector('dialog.sheet[open] details.sheet-more').open === true",
+      'More opens on the draft task',
+    );
+    const draftMore = await page.evaluate(`(function () {
+      var sheet = document.querySelector('dialog.sheet[open]');
+      var facts = {};
+      sheet.querySelectorAll('details.sheet-more dt').forEach(function (dt) {
+        facts[dt.textContent] = dt.nextElementSibling
+          ? dt.nextElementSibling.textContent
+          : null;
+      });
+      return { facts: facts, text: sheet.innerText };
+    })()`);
+    assert.equal(draftMore.facts.State, 'Not started');
+    assert.equal(/draft/i.test(draftMore.text), false, 'the engine word is not copy');
+    await page.evaluate(`document.querySelector('dialog.sheet[open]').close()`);
+
+    // ---- a leaf has nothing to contain, so the row is not drawn ------------
+    await page.evaluate(
+      `document.querySelector('#board-root .card[data-task="second"] .card-open').click()`,
+    );
+    await until(
+      page,
+      "document.querySelector('dialog.sheet[open]') !== null",
+      'the leaf sheet opens',
+    );
+    const leafSheet = await page.evaluate(`(function () {
+      var sheet = document.querySelector('dialog.sheet[open]');
+      var labels = Array.prototype.map.call(
+        sheet.querySelectorAll('.facts-primary dt'),
+        function (dt) { return dt.textContent; },
+      );
+      return { labels: labels };
+    })()`);
+    assert.equal(leafSheet.labels.includes('Contains'), false, 'nothing to hold, no row');
+    await page.evaluate(`document.querySelector('dialog.sheet[open]').close()`);
+
+    // ---- the List counts the same top level -------------------------------
+    await page.navigate(stub.origin + '/list.html');
+    await until(
+      page,
+      "document.querySelector('.progress-line') !== null",
+      'the List loads',
+    );
+    const listView = await page.evaluate(`(function () {
+      var parent = document.querySelector('li[data-key="parent"]');
+      return {
+        progress: document.querySelector('.progress-line').textContent,
+        parentCounts: (parent.querySelector('.row-count') || {}).textContent || null,
+        activeTab: (document.querySelector('.view[aria-current="page"]') || {}).textContent || null,
+      };
+    })()`);
+    assert.equal(listView.progress, '1 of 3 done');
+    assert.equal(listView.parentCounts, '1 task · 1 done');
+    assert.equal(listView.activeTab, 'List');
+
+    // ---- scripting off: no tab bar claiming a view ------------------------
+    await page.navigate(stub.origin + '/plain.html');
+    await until(
+      page,
+      "document.querySelector('#tree-source') !== null",
+      'the scriptless floor loads',
+    );
+    const floor = await page.evaluate(`(function () {
+      var views = document.querySelector('.views');
+      var current = Array.prototype.filter.call(
+        document.querySelectorAll('[aria-current="page"]'),
+        function (node) { return node.offsetParent !== null; },
+      );
+      var input = document.querySelector('form.add-line input[name="title"]');
+      return {
+        js: document.documentElement.classList.contains('js'),
+        views: views ? getComputedStyle(views).display : null,
+        visibleCurrent: current.length,
+        tree: getComputedStyle(document.getElementById('tree-source')).display,
+        progress: document.querySelector('.progress-line').textContent,
+        maxlength: input ? input.getAttribute('maxlength') : 'missing',
+      };
+    })()`);
+    assert.equal(floor.js, false);
+    assert.equal(floor.views, 'none', 'no tab bar claims the floor');
+    assert.equal(floor.visibleCurrent, 0, 'no visible active tab');
+    assert.equal(floor.tree, 'block', 'the full tree is the floor');
+    assert.equal(floor.progress, '1 of 3 done', 'the floor counts the same cards');
+    assert.equal(floor.maxlength, null, 'the field leaves length to the server');
+
+    // ---- a native 250-character post reaches the server's own sentence -----
+    const longTitle = 'Garden plan '.repeat(25).slice(0, 250);
+    assert.equal(longTitle.length, 250);
+    await page.evaluate(`(function () {
+      var input = document.querySelector('form.add-line input[name="title"]');
+      input.value = ${JSON.stringify(longTitle)};
+      document.querySelector('form.add-line button[type="submit"]').click();
+    })()`);
+    await until(
+      page,
+      `document.body.innerText.indexOf('That title is too long: 200 characters at most.') !== -1`,
+      'the server refusal is painted',
+      8000,
+    );
+    const sent = stub.requests
+      .filter((request) => request.method === 'POST' && request.path === '/api/tasks')
+      .slice(-1)[0];
+    assert.equal(sent.fields.title.length, 250, 'the whole title reached the server');
+
+    assert.deepEqual(await page.evaluate('window.__pageErrors'), []);
+    assert.deepEqual(page.exceptions, []);
+    assert.deepEqual(page.failedRequests, []);
   },
 );

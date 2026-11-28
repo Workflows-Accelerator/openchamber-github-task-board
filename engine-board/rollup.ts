@@ -1,14 +1,14 @@
 // ==========================================
 // Containment counts and lane planning
 //
-// The engine prints a tree, not a summary. "N inside · M done" and the global
-// "1 of 7 done · 2 skipped" are rolled up here, from `children`, once per render.
+// The engine prints a tree, not a summary. "N tasks · M done" rolls up a
+// container's children; "1 of 3 done" counts the cards drawn at one level.
 // Nothing in this module reads `counts` from the read model: those are the
 // engine's own per-state totals over every placed row, which is a different
 // question from "what is under this task".
 // ==========================================
 
-import type { EdgeKind, RestState, TreeRow } from './model.ts';
+import type { EdgeKind, TreeRow } from './model.ts';
 
 export interface Containment {
   // Live descendants, not including the row itself. An archived descendant is
@@ -48,31 +48,28 @@ export function containment(row: TreeRow): Containment {
   return { inside, done, archived };
 }
 
-// Every live placed row, the roots included: the header's denominator is the
-// tree, not the top level. Archived rows are counted apart so the denominator
-// is live work only.
-export function progress(roots: readonly TreeRow[]): Progress {
+// The denominator is the cards drawn at this level, not every descendant.
+// Nested work is rolled up by `containment` and shown inside its parent, so
+// the header, the lanes and this line all count the same cards. Archived rows
+// are counted apart so the denominator is live work only.
+export function progress(rows: readonly TreeRow[]): Progress {
   let total = 0;
   let done = 0;
   let failed = 0;
   let cancelled = 0;
   let skipped = 0;
   let archived = 0;
-  const walk = (rows: readonly TreeRow[]): void => {
-    for (const row of rows) {
-      if (row.archived_at !== null) {
-        archived += 1;
-      } else {
-        total += 1;
-        if (row.rest_state === 'done') done += 1;
-        else if (row.rest_state === 'failed') failed += 1;
-        else if (row.rest_state === 'cancelled') cancelled += 1;
-        else if (row.rest_state === 'skipped') skipped += 1;
-      }
-      walk(row.children);
+  for (const row of rows) {
+    if (row.archived_at !== null) {
+      archived += 1;
+    } else {
+      total += 1;
+      if (row.rest_state === 'done') done += 1;
+      else if (row.rest_state === 'failed') failed += 1;
+      else if (row.rest_state === 'cancelled') cancelled += 1;
+      else if (row.rest_state === 'skipped') skipped += 1;
     }
-  };
-  walk(roots);
+  }
   return { done, failed, cancelled, skipped, total, archived };
 }
 
@@ -125,22 +122,6 @@ export const LANE_WORDS: Record<Lane | 'unknown', string> = {
   done: 'Done',
   'set-aside': 'Set aside',
   unknown: 'Unknown state',
-};
-
-// The one display word for a state, used by the sheet's State field, the
-// dependency's satisfying state, and a defect notice naming the state it
-// found. `skipped` is the single entry that is not the engine's spelling:
-// the page calls that state Set aside wherever a person reads it.
-export const STATE_WORDS: Record<RestState, string> = {
-  draft: 'Draft',
-  ready: 'Ready to start',
-  waiting: 'Waiting on a verdict',
-  blocked: "Can't start yet",
-  done: 'Done',
-  failed: 'Failed',
-  cancelled: 'Cancelled',
-  // One state, one word: the row's lane and the sheet's State both say this.
-  skipped: 'Set aside',
 };
 
 export function laneOf(state: string, phase: string | null): Lane | 'unknown' {

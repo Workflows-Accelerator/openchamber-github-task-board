@@ -61,7 +61,7 @@ function answerFor(pathname, fields) {
       return {
         status: 400,
         refusal: 'invalid-body',
-        message: 'A task title can be at most 200 characters.',
+        message: 'That title is too long: 200 characters at most.',
         notice: '',
       };
     }

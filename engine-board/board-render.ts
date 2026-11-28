@@ -15,7 +15,6 @@ import {
   flattenTree,
   type ContractCondition,
   type ReadProvenance,
-  type RestState,
   type TaskAction,
   type TreeModel,
   type TreeRow,
@@ -23,7 +22,6 @@ import {
 import {
   LANE_ORDER,
   LANE_WORDS,
-  STATE_WORDS,
   containment,
   engineDisagreement,
   laneGroups,
@@ -56,13 +54,11 @@ function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
-export function stateWord(state: string): string {
-  if (state === 'unknown') {
-    return 'Unknown state';
-  }
-  // A state this build does not know is named as unknown, never blank and
-  // never silently renamed to a known word.
-  return STATE_WORDS[state as RestState] ?? 'Unknown state';
+export function stateWord(state: string, phase: string | null = null): string {
+  // The card, the List row and the sheet use one word for one state. A state
+  // this build does not know is named as unknown, never blank and never
+  // silently renamed to a known word.
+  return laneWord(laneOf(state, phase));
 }
 
 // The reader's word for a lane. A lane this build does not know is named as
@@ -164,7 +160,7 @@ function satisfiedState(
   if (!ref.satisfied_by.includes(other.rest_state)) {
     return null;
   }
-  return stateWord(other.rest_state).toLowerCase();
+  return stateWord(other.rest_state, other.phase).toLowerCase();
 }
 
 // Ruling 1: an incoming dependency is a task this row waits for. Both edge
@@ -610,7 +606,7 @@ export function detailSections(
     primary.push({ label: 'Holds up', value: holdsText(holds) });
   }
   if (row.children.length > 0) {
-    primary.push({ label: 'Inside', value: containedText(containment(row)) });
+    primary.push({ label: 'Contains', value: containedText(containment(row)) });
   }
   const active = row.phase !== null && ACTIVE_PHASES.has(row.phase);
   if (active) {
@@ -639,7 +635,7 @@ export function detailSections(
   // enum and no ISO string. The exact machine record stays in the page's data
   // block, where a developer can read it without putting ids on the panel.
   const more: DetailField[] = [
-    { label: 'State', value: stateWord(row.rest_state) },
+    { label: 'State', value: stateWord(row.rest_state, row.phase) },
   ];
   // Ruling 2: an empty section is not drawn. The machine fact behind it moves
   // here; a section with no fact at all is not on the page anywhere.
@@ -745,25 +741,35 @@ export function detailFields(row: TreeRow, model: TreeModel): DetailField[] {
 
 // ---------------------------------------------------------------- pieces
 
-function progressBlock(model: TreeModel): string {
-  const p = progress(model.roots);
+function progressBlock(rows: readonly TreeRow[]): string {
+  const p = progress(rows);
   // A fresh, empty list has no progress to report. The board's one sentence
   // and the add row carry that state instead of a 0 of 0 metric.
-  if (p.total === 0 && p.archived === 0) {
-    return '';
-  }
+  const empty = p.total === 0 && p.archived === 0;
   const pct = p.total === 0 ? 0 : Math.round((p.done / p.total) * 100);
   const text = progressText(p);
-  const line =
-    p.total === 0
+  const line = empty
+    ? ''
+    : p.total === 0
       ? text
       : text.replace(
           `${p.done} of ${p.total}`,
           `<strong>${p.done} of ${p.total}</strong>`,
         );
-  return `<section class="progress" aria-label="Whole tree progress">
-    <p class="progress-line">${line}</p>
-    <span class="progress-track" role="progressbar" aria-label="Done share" aria-valuemin="0" aria-valuemax="${p.total}" aria-valuenow="${p.done}"><span class="progress-fill pct-${pct}"></span></span>
+  // The section is always in the page: the inline script repaints it as the
+  // scope changes. Empty, it has no meter and no words, so the first screen
+  // still shows no 0 of 0 metric.
+  return `<section class="progress" id="progress" aria-label="This level's progress"${
+    empty ? ' hidden' : ''
+  }>
+    <p class="progress-line" id="progress-line">${line}</p>
+    <span class="progress-track" id="progress-track"${
+      empty
+        ? ''
+        : ` role="progressbar" aria-label="Done share" aria-valuemin="0" aria-valuemax="${p.total}" aria-valuenow="${p.done}"`
+    }><span class="progress-fill" id="progress-fill"${
+      empty ? '' : ` class="pct-${pct}"`
+    }></span></span>
   </section>`;
 }
 
@@ -1117,10 +1123,10 @@ function containedText(contained: {
   // lead with the fact that matters; otherwise the reader sees two zeroes and
   // stops before the only non-zero number.
   if (contained.inside === 0 && contained.done === 0 && contained.archived > 0) {
-    return `${contained.archived} archived inside · no live work`;
+    return `${contained.archived} archived · no live work`;
   }
   return (
-    `${contained.inside} inside · ${contained.done} done` +
+    `${contained.inside} ${contained.inside === 1 ? 'task' : 'tasks'} · ${contained.done} done` +
     (contained.archived > 0 ? ` · ${contained.archived} archived` : '')
   );
 }
@@ -1165,7 +1171,7 @@ function listRow(
       ? ''
       : `<p class="card-defect"><span class="defect-kind">Engine defect</span>: recorded ready, but ${esc(
           titleOf(defectRow),
-        )} is ${esc(stateWord(defectRow.rest_state).toLowerCase())}.</p>`;
+        )} is ${esc(stateWord(defectRow.rest_state, defectRow.phase).toLowerCase())}.</p>`;
   const missing =
     row.status_missing
       ? '<p class="card-defect">No status row came back for this task.</p>'
@@ -1355,7 +1361,11 @@ button {
   font-size: 0.8rem; text-decoration: none; white-space: nowrap;
 }
 .views a.is-on { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+/* With scripting off the Board is a full tree, not the Board view. Hide the
+   view tabs so the document never claims a view it is not drawing. */
+html:not(.js) body[data-page="board"] .views { display: none; }
 .progress { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
+.progress[hidden] { display: none; }
 .progress-line {
   color: var(--muted); font-size: 0.85rem;
   font-variant-numeric: tabular-nums; white-space: nowrap;
@@ -2124,6 +2134,8 @@ function pageScript(served: boolean): string {
 
   ${laneOf.toString()}
 
+  ${progressText.toString()}
+
   ${sheetFieldsHtml.toString()}
 
 ${served ? AUTHORING_SCRIPT : ''}
@@ -2643,6 +2655,66 @@ ${served ? AUTHORING_SCRIPT : ''}
     document.title = name + ' · ' + suffix;
   }
 
+  // The one count line follows the scope: the cards the lanes draw are the
+  // denominator, and nested work stays inside its parent's own count.
+  function paintProgress(cards) {
+    var box = document.getElementById('progress');
+    var line = document.getElementById('progress-line');
+    var track = document.getElementById('progress-track');
+    var fill = document.getElementById('progress-fill');
+    if (!box || !line || !track || !fill) return;
+    var p = {
+      done: 0,
+      failed: 0,
+      cancelled: 0,
+      skipped: 0,
+      total: 0,
+      archived: 0,
+    };
+    cards.forEach(function (card) {
+      if (card.getAttribute('data-archived-self') === '1') {
+        p.archived += 1;
+        return;
+      }
+      p.total += 1;
+      var state = card.getAttribute('data-state');
+      if (state === 'done') p.done += 1;
+      else if (state === 'failed') p.failed += 1;
+      else if (state === 'cancelled') p.cancelled += 1;
+      else if (state === 'skipped') p.skipped += 1;
+    });
+    if (p.total === 0 && p.archived === 0) {
+      box.hidden = true;
+      line.textContent = '';
+      track.removeAttribute('role');
+      track.removeAttribute('aria-label');
+      track.removeAttribute('aria-valuemin');
+      track.removeAttribute('aria-valuemax');
+      track.removeAttribute('aria-valuenow');
+      fill.style.width = '0%';
+      return;
+    }
+    box.hidden = false;
+    var text = progressText(p);
+    var numerator = /^(\d+ of \d+) /.exec(text);
+    line.textContent = '';
+    if (numerator) {
+      var strong = document.createElement('strong');
+      strong.textContent = numerator[1];
+      line.appendChild(strong);
+      line.appendChild(document.createTextNode(text.slice(numerator[1].length)));
+    } else {
+      line.textContent = text;
+    }
+    track.setAttribute('role', 'progressbar');
+    track.setAttribute('aria-label', 'Done share');
+    track.setAttribute('aria-valuemin', '0');
+    track.setAttribute('aria-valuemax', String(p.total));
+    track.setAttribute('aria-valuenow', String(p.done));
+    fill.style.width =
+      (p.total === 0 ? 0 : Math.round((p.done / p.total) * 100)) + '%';
+  }
+
   function renderScope(key) {
     var root = document.getElementById('board-root');
     if (!root || !document.getElementById('tree-source')) return;
@@ -2657,6 +2729,7 @@ ${served ? AUTHORING_SCRIPT : ''}
     var rows = treeRows();
     var cards = childrenOf(scope, rows);
     var byTask = rowsByTask();
+    paintProgress(cards);
     root.textContent = '';
     if (scope !== null) root.appendChild(crumbs(scope, byTask));
     root.appendChild(header(scope, cards));
@@ -3070,7 +3143,7 @@ function addLine(): string {
   return `<form class="add-line" method="post" action="/api/tasks" data-post>
   <label class="add-label" for="add-task-title">Add a task</label>
   <div class="add-row">
-    <input id="add-task-title" type="text" name="title" maxlength="200" required autocomplete="off" placeholder="What needs doing?" aria-label="Add a task">
+    <input id="add-task-title" type="text" name="title" required autocomplete="off" placeholder="What needs doing?" aria-label="Add a task">
     <button type="submit"><span class="btn-label">Add task</span></button>
   </div>
 </form>`;
@@ -3088,7 +3161,14 @@ function shell(
     refusal?: string;
   },
 ): string {
-  const { done, total } = progress(model.roots);
+  // The Board opens on one scope, so its progress counts that level's cards.
+  // The List draws every level, so its denominator is the top level.
+  const defaultRow =
+    options.view === 'board'
+      ? findRowByKey(model.roots, options.defaultKey)
+      : null;
+  const progressRows = defaultRow === null ? model.roots : defaultRow.children;
+  const { done, total } = progress(progressRows);
   const pct = total === 0 ? 0 : Math.round((done / total) * 100);
   const served = options.served === true;
   const line = pageLine({
@@ -3117,7 +3197,7 @@ html.js .nojs-tree { display: none; }
   ${topBar(options.view, options.defaultKey)}
   ${line}
   ${served ? addLine() : ''}
-  ${progressBlock(model)}
+  ${progressBlock(progressRows)}
   ${defectBlock(model)}
   <p class="board-failure" id="board-failure" hidden></p>
   ${options.body}
