@@ -118,8 +118,10 @@ The model and the page use INTERFACE §2's words, not the board's:
   showing, the List and the scriptless floor count every live row they draw.
   The Board reaches a sub-task only by opening its parent, so its `All tasks`
   card count never includes one; the List draws every row and counts them all.
-  On the Board, nested work stays inside its parent's scope, never in the
-  level's count. Archived rows never enter `M`; they are named beside it
+  A branch folded away on the List is not drawn, so it leaves the line until it
+  is opened again; the parent's own counts still name it. On the Board, nested
+  work stays inside its parent's scope, never in the level's count. Archived
+  rows never enter `M`; they are named beside it
   (`1 of 7 done · 2 skipped · 4 archived`). A settled state that is not `done`
   (`failed`, `cancelled`, `skipped`) is named in lane order instead of being
   absorbed into the numerator: the board does not call a failure or a skip

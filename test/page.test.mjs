@@ -1841,6 +1841,7 @@ test(
         title: document.title,
         counts: counts ? counts.textContent : null,
         countsVisible: counts ? counts.offsetParent !== null : false,
+        progress: document.querySelector('.progress-line').textContent,
         leafDisclosure: solo.firstElementChild.querySelector('button.disclosure'),
         leafSpacer: solo.firstElementChild.querySelector('.disclosure-spacer') !== null,
         dialogOpen: document.querySelector('dialog.sheet[open]') !== null,
@@ -1854,6 +1855,7 @@ test(
     assert.equal(open.hidden, false);
     assert.equal(open.counts, '4 tasks · 2 done');
     assert.equal(open.countsVisible, true);
+    assert.equal(open.progress, '2 of 6 done', 'all six folded-out rows are counted');
     assert.equal(open.leafDisclosure, null, 'a leaf has no disclosure');
     assert.equal(open.leafSpacer, true, 'a leaf keeps the column');
     assert.equal(open.dialogOpen, false);
@@ -1877,6 +1879,8 @@ test(
     assert.equal(collapsed.title, open.title, 'collapsing does not change scope');
     assert.equal(collapsed.counts, open.counts, 'the counts survive the collapse');
     assert.equal(collapsed.countsVisible, true);
+    // The fold hides four rows, so the line counts the two still painted.
+    assert.equal(collapsed.progress, '0 of 2 done');
     assert.equal(collapsed.dialogOpen, false, 'collapsing does not open the panel');
     // The fold hides the whole subtree, not only the immediate children: the
     // grandchild is still in the DOM and has no box.
@@ -1898,11 +1902,9 @@ test(
         .querySelector('li[data-key="work"] button.disclosure')
         .click();
     })()`);
-    assert.equal(
-      (await page.evaluate(read)).expanded,
-      'true',
-      'the second click restores the children',
-    );
+    const restored = await page.evaluate(read);
+    assert.equal(restored.expanded, 'true', 'the second click restores the children');
+    assert.equal(restored.progress, '2 of 6 done', 'the unfolded rows count again');
 
     // ---- a nested branch keeps its own state -------------------------------
     await page.evaluate(`(function () {
@@ -1928,6 +1930,13 @@ test(
     })()`);
     assert.equal(nested.expanded, 'false', 'the nested branch stayed collapsed');
     assert.equal(nested.hidden, true);
+    // The nested fold hides two rows (the done child and its done child), so
+    // the line counts the four still painted, none of them done.
+    assert.equal(
+      (await page.evaluate(read)).progress,
+      '0 of 4 done',
+      'the line follows a nested fold too',
+    );
 
     // ---- keyboard and assistive technology ---------------------------------
     // A real button, not a clickable div: this is what makes Enter and Space
@@ -4330,7 +4339,12 @@ async function assertCountMatchesPainted(page, rowSelector, label) {
     var rows = Array.prototype.filter.call(
       document.querySelectorAll(${JSON.stringify(rowSelector)}),
       function (row) {
-        return row.getAttribute('data-archived-self') !== '1';
+        // Archived rows are named beside the denominator, and a row inside a
+        // folded branch is not painted at all.
+        return (
+          row.getAttribute('data-archived-self') !== '1' &&
+          row.getClientRects().length > 0
+        );
       },
     );
     return {
@@ -4477,6 +4491,41 @@ test(
     );
     await assertCountMatchesPainted(page, 'li[data-task]', 'List');
 
+    // ---- folding the parent: the line follows the fold ----------------------
+    await page.evaluate(
+      `document.querySelector('li[data-key="parent"] button.disclosure').click()`,
+    );
+    await until(
+      page,
+      "document.querySelector('li[data-key=\"parent\"] button.disclosure').getAttribute('aria-expanded') === 'false'",
+      'the parent folds',
+    );
+    const folded = await page.evaluate(`(function () {
+      return {
+        progress: document.querySelector('.progress-line').textContent,
+        rows: Array.prototype.filter.call(
+          document.querySelectorAll('li[data-task]'),
+          function (row) { return row.getClientRects().length > 0; },
+        ).length,
+      };
+    })()`);
+    assert.equal(folded.rows, 2, 'the fold leaves the parent and the sibling');
+    assert.equal(folded.progress, '1 of 2 done');
+    await assertCountMatchesPainted(page, 'li[data-task]', 'List folded');
+    await page.evaluate(
+      `document.querySelector('li[data-key="parent"] button.disclosure').click()`,
+    );
+    await until(
+      page,
+      "document.querySelector('li[data-key=\"parent\"] button.disclosure').getAttribute('aria-expanded') === 'true'",
+      'the parent unfolds',
+    );
+    const unfolded = await page.evaluate(
+      `document.querySelector('.progress-line').textContent`,
+    );
+    assert.equal(unfolded, '1 of 3 done');
+    await assertCountMatchesPainted(page, 'li[data-task]', 'List unfolded');
+
     // ---- scriptless: three rows, 1 of 3 ------------------------------------
     await page.navigate(stub.origin + '/plain.html');
     await until(
@@ -4486,10 +4535,22 @@ test(
     );
     const floor = await page.evaluate(`(function () {
       return {
+        cards: document.querySelectorAll('#board-root .card').length,
+        boardDisplay: getComputedStyle(
+          document.getElementById('board-root'),
+        ).display,
+        treeDisplay: getComputedStyle(
+          document.getElementById('tree-source'),
+        ).display,
         rows: document.querySelectorAll('#tree-source li[data-task]').length,
         progress: document.querySelector('.progress-line').textContent,
       };
     })()`);
+    // With scripting off the Board is the tree, not a half-painted scope: no
+    // cards are on screen, so three rows and one of three is the honest line.
+    assert.equal(floor.cards, 0, 'the scriptless Board paints no cards');
+    assert.equal(floor.boardDisplay, 'none');
+    assert.equal(floor.treeDisplay, 'block');
     assert.equal(floor.rows, 3);
     assert.equal(floor.progress, '1 of 3 done');
     await assertCountMatchesPainted(page, '#tree-source li[data-task]', 'scriptless Board');

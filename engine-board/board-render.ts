@@ -2727,6 +2727,22 @@ ${served ? AUTHORING_SCRIPT : ''}
       (p.total === 0 ? 0 : Math.round((p.done / p.total) * 100)) + '%';
   }
 
+  // The List can fold a branch away. A hidden row is not painted, so the one
+  // progress line follows the fold; the parent's own counts still name the
+  // work the fold hides.
+  function paintListProgress() {
+    // The Board has its own line and its own scope cards; only the List, which
+    // has no board root, folds its rows.
+    if (document.getElementById('board-root')) return;
+    var rows = Array.prototype.filter.call(
+      document.querySelectorAll('li[data-task]'),
+      function (row) {
+        return !row.closest('ul.children[hidden]');
+      },
+    );
+    paintProgress(rows);
+  }
+
   function renderScope(key) {
     var root = document.getElementById('board-root');
     if (!root || !document.getElementById('tree-source')) return;
@@ -3095,6 +3111,7 @@ ${served ? AUTHORING_SCRIPT : ''}
           'aria-label',
           (next ? 'Collapse' : 'Expand') + ' the subtasks of ' + name,
         );
+        paintListProgress();
       });
     });
   }
@@ -3105,6 +3122,7 @@ ${served ? AUTHORING_SCRIPT : ''}
     // The List has no board root; it still follows the scope in its title.
     if (!document.getElementById('board-root')) {
       setDocumentTitle(here.key === null ? null : scopeNode(here.key));
+      paintListProgress();
     }
     markHere(here.key);
     syncViews(here.key);
