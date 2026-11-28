@@ -127,8 +127,10 @@ export const LANE_WORDS: Record<Lane | 'unknown', string> = {
   unknown: 'Unknown state',
 };
 
-// The engine's words, kept for the one place they are the subject: a defect
-// notice that quotes what the read actually said.
+// The one display word for a state, used by the sheet's State field, the
+// dependency's satisfying state, and a defect notice naming the state it
+// found. `skipped` is the single entry that is not the engine's spelling:
+// the page calls that state Set aside wherever a person reads it.
 export const STATE_WORDS: Record<RestState, string> = {
   draft: 'Draft',
   ready: 'Ready to start',

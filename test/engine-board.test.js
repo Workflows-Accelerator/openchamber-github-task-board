@@ -45,6 +45,7 @@ import {
   sheetFieldsHtml,
   sourceLabel,
   stateWord,
+  taskActionsHtml,
 } from '../engine-board/board-render.ts';
 import {
   parseHash,
@@ -3158,9 +3159,17 @@ test('defect 1: a button label is one line, never clipped by its height', () => 
   assert.match(html, /\.btn-label \{ display: inline-block; white-space: nowrap; \}/);
   assert.ok(html.includes('<span class="btn-label">Add task</span>'));
   assert.ok(html.includes('<span class="btn-label">Add note</span>'));
-  // The sheet's Close is built at runtime from the same label span.
+  // The sheet's Close and Details are built at runtime from the same span,
+  // and a task's action label is wrapped on the server.
   assert.ok(html.includes("closeLabel.className = 'btn-label'"));
   assert.ok(html.includes("closeLabel.textContent = 'Close'"));
+  assert.ok(html.includes("detailsLabel.className = 'btn-label'"));
+  assert.ok(html.includes("detailsLabel.textContent = 'Details'"));
+  assert.ok(
+    taskActionsHtml([
+      { verb: 'start', label: 'Start now', path: '/api/tasks/a/start', fields: {} },
+    ]).includes('<span class="btn-label">Start now</span>'),
+  );
 });
 
 test('defect 2: the painted board and list say Set aside, never skipped', () => {
@@ -3201,7 +3210,17 @@ test('defect 5: the scriptless tree has one count and no orphan indent', () => {
   // The top-level list starts at the page edge; a leaf has no fold control, so
   // it gets no blank column before its title.
   assert.match(html, /\.tree \{ margin-top: 6px; padding-left: 0; \}/);
-  assert.match(html, /\.node-row\.is-leaf \.disclosure-spacer \{ display: none; \}/);
+  // Only a top-level leaf may drop the gutter. A nested leaf keeps it, or its
+  // title would start left of the parent title that anchors it.
+  assert.match(
+    html,
+    /\.tree > li > \.node-row\.is-leaf \.disclosure-spacer \{ display: none; \}/,
+  );
+  assert.equal(
+    /^\.node-row\.is-leaf \.disclosure-spacer/m.test(html),
+    false,
+    'no unscoped leaf-gutter rule remains',
+  );
   assert.equal(html.includes('class="list-bar"'), false);
 });
 

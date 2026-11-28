@@ -3490,6 +3490,10 @@ test(
           },
           { task_id: 'b', node_key: 'b', rest_state: 'done', parent_task_id: 'root', title: 'Collect evidence' },
           { task_id: 'c', node_key: 'c', rest_state: 'draft', parent_task_id: 'root', title: 'Write it down' },
+          // A group with one nested leaf: the List must keep the nested leaf
+          // indented under the group's title, not outdent it past the group.
+          { task_id: 'g', node_key: 'g', rest_state: 'ready', parent_task_id: 'root', title: 'Group of checks' },
+          { task_id: 'g1', node_key: 'g/g1', rest_state: 'draft', parent_task_id: 'g', title: 'Nested first' },
         ],
         edges: [],
       },
@@ -3506,6 +3510,8 @@ test(
         },
         { task_id: 'b', rest_state: 'done', phase: 'ended', wait: null, hold: null, handoff_revision: 1, title: 'Collect evidence' },
         { task_id: 'c', rest_state: 'draft', phase: null, wait: null, hold: null, handoff_revision: 1, title: 'Write it down' },
+        { task_id: 'g', rest_state: 'ready', phase: null, wait: null, hold: null, handoff_revision: 1, title: 'Group of checks' },
+        { task_id: 'g1', rest_state: 'draft', phase: null, wait: null, hold: null, handoff_revision: 1, title: 'Nested first' },
       ],
       tree_key: 'tree',
       root_task_id: 'root',
@@ -3575,7 +3581,8 @@ test(
         if (!text || boxed.width === 0 || boxed.height === 0) return;
         var cs = getComputedStyle(b);
         if (cs.display === 'none' || cs.visibility === 'hidden') return;
-        var labelEl = b.querySelector('.btn-label') || b;
+        var hasLabel = b.querySelector('.btn-label') !== null;
+        var labelEl = hasLabel ? b.querySelector('.btn-label') : b;
         var label = labelEl.getBoundingClientRect();
         var padL = parseFloat(cs.paddingLeft), padR = parseFloat(cs.paddingRight);
         var padT = parseFloat(cs.paddingTop), padB = parseFloat(cs.paddingBottom);
@@ -3585,6 +3592,7 @@ test(
         out.push({
           text: text,
           cls: String(b.className),
+          hasLabel: hasLabel,
           whiteSpace: cs.whiteSpace,
           lineHeight: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2,
           box: rect,
@@ -3604,19 +3612,30 @@ test(
     function assertButtonsFit(buttons, where, min = 1) {
       assert.ok(buttons.length >= min, `${where}: the page draws its buttons (${buttons.length})`);
       for (const b of buttons) {
-        assert.ok(
-          b.label.left >= b.content.left - 0.75 &&
-            b.label.right <= b.content.right + 0.75 &&
-            b.label.top >= b.content.top - 0.75 &&
-            b.label.bottom <= b.content.bottom + 0.75,
-          `${where}: "${b.text}" label fits its content box ` +
-            `(${JSON.stringify(b.label)} in ${JSON.stringify(b.content)})`,
-        );
-        assert.ok(
-          b.scroll.width <= b.scroll.clientWidth + 1 &&
-            b.scroll.height <= b.scroll.clientHeight + 1,
-          `${where}: "${b.text}" does not overflow its button`,
-        );
+        // A label span is what makes the measurement below mean anything. A
+        // bare-text button would measure as its own box and pass vacuously.
+        assert.ok(b.hasLabel, `${where}: "${b.text}" has a label box`);
+        // A framed control clips a label that outgrows its padding or height;
+        // that is the defect this check exists for. The row-count is a
+        // frameless text link with no fixed height, so its label can paint a
+        // few pixels past its text-measured box without being clipped. Its
+        // real risk is running into the state on the right, which the List
+        // checks at phone width.
+        if (!/\brow-count\b/.test(b.cls)) {
+          assert.ok(
+            b.label.left >= b.content.left - 0.75 &&
+              b.label.right <= b.content.right + 0.75 &&
+              b.label.top >= b.content.top - 0.75 &&
+              b.label.bottom <= b.content.bottom + 0.75,
+            `${where}: "${b.text}" label fits its content box ` +
+              `(${JSON.stringify(b.label)} in ${JSON.stringify(b.content)})`,
+          );
+          assert.ok(
+            b.scroll.width <= b.scroll.clientWidth + 1 &&
+              b.scroll.height <= b.scroll.clientHeight + 1,
+            `${where}: "${b.text}" does not overflow its button`,
+          );
+        }
       }
     }
 
@@ -3758,6 +3777,57 @@ test(
       add.label.height <= add.lineHeight * 1.5,
       `the List Add label is one line at 390 (${add.label.height} px)`,
     );
+    // The gutter is still there for a nested leaf. Without it the child title
+    // starts left of the parent title that anchors it.
+    const nested = await page.evaluate(`(function () {
+      function at(key) {
+        var li = document.querySelector('li[data-key="' + key + '"]');
+        var row = li.querySelector('.node-row');
+        var title = row.querySelector('.enter');
+        var spacer = row.querySelector('.disclosure-spacer');
+        return {
+          rowLeft: row.getBoundingClientRect().left,
+          titleLeft: title.getBoundingClientRect().left,
+          spacer: spacer ? getComputedStyle(spacer).display : 'none',
+        };
+      }
+      return {
+        group: at('g'),
+        child: at('g/g1'),
+        rootLeaf: at('a'),
+        docWidth: document.documentElement.scrollWidth,
+        viewWidth: window.innerWidth,
+      };
+    })()`);
+    assert.ok(
+      nested.child.titleLeft > nested.group.titleLeft + 8,
+      `a nested leaf sits under its parent (${nested.child.titleLeft} vs ${nested.group.titleLeft})`,
+    );
+    assert.equal(nested.child.spacer, 'block', 'a nested leaf keeps the alignment column');
+    assert.ok(
+      nested.rootLeaf.titleLeft - nested.rootLeaf.rowLeft <= 8,
+      `a top-level leaf starts at the row edge (${nested.rootLeaf.titleLeft} vs ${nested.rootLeaf.rowLeft})`,
+    );
+    assert.ok(
+      nested.docWidth <= nested.viewWidth,
+      `the List does not scroll sideways at 390 (${nested.docWidth} vs ${nested.viewWidth})`,
+    );
+    // The count is a frameless text link and paints a little past its box;
+    // it may not reach the state on the right.
+    const countFit = await page.evaluate(`(function () {
+      var row = document.querySelector('li[data-key="g"] .node-row');
+      var label = row.querySelector('.row-count .btn-label');
+      var state = row.querySelector('.row-state');
+      return {
+        labelRight: label.getBoundingClientRect().right,
+        stateLeft: state.getBoundingClientRect().left,
+        text: label.textContent,
+      };
+    })()`);
+    assert.ok(
+      countFit.labelRight <= countFit.stateLeft - 4,
+      `the count "${countFit.text}" clears the row state (${countFit.labelRight} vs ${countFit.stateLeft})`,
+    );
 
     // ---- 5: the scriptless floor ---------------------------------------
     await page.send('Emulation.setDeviceMetricsOverride', {
@@ -3771,7 +3841,7 @@ test(
     const floor = await page.evaluate(`(function () {
       function box(el) { var r = el.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width }; }
       var tree = document.getElementById('tree-source');
-      var row = document.querySelector('#tree-source .node-row.is-leaf');
+      var row = document.querySelector('#tree-source > ul.tree > li > .node-row.is-leaf');
       var title = row ? row.querySelector('.enter') : null;
       return {
         js: document.documentElement.classList.contains('js'),

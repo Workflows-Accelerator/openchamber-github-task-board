@@ -1406,10 +1406,13 @@ button {
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .details {
-  min-width: 5rem; padding: 3px 3px; border: 0; border-bottom: 1px solid var(--line-strong);
+  min-width: 5rem; padding: 3px 3px; border: 0;
   background: none; color: var(--muted); font: inherit; font-size: 0.8rem; cursor: pointer;
 }
-.details:hover, .details:focus-visible { color: var(--accent); border-color: currentColor; }
+/* The rule underlines the word, not the box the min-width reserves. */
+.details .btn-label { border-bottom: 1px solid var(--line-strong); }
+.details:hover, .details:focus-visible { color: var(--accent); }
+.details:hover .btn-label, .details:focus-visible .btn-label { border-color: currentColor; }
 .dot {
   width: 8px; height: 8px; border-radius: 50%; flex: none;
   display: inline-block; background: var(--state, var(--faint));
@@ -1513,9 +1516,10 @@ button {
 .tree ul { list-style: none; margin: 0; padding: 0; }
 .tree li { list-style: none; }
 .node-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; }
-/* A leaf has no fold control, so it gets no blank gutter: its title starts at
-   the same edge as the page instead of under an invisible column. */
-.node-row.is-leaf .disclosure-spacer { display: none; }
+/* A top-level leaf has no fold control and no parent title above it, so it
+   gets no blank gutter. A nested leaf keeps the gutter: that column is what
+   puts its title under its parent's title instead of left of it. */
+.tree > li > .node-row.is-leaf .disclosure-spacer { display: none; }
 .disclosure, .disclosure-spacer { flex: 0 0 24px; width: 24px; height: 24px; }
 .disclosure {
   display: inline-flex; align-items: center; justify-content: center;
@@ -1643,10 +1647,12 @@ html.js .node-main .enter:hover {
   line-height: 1.2; overflow-wrap: anywhere;
 }
 .sheet-close {
-  flex: none; min-width: 3rem; padding: 3px 3px; border: 0; border-bottom: 1px solid var(--line-strong);
+  flex: none; min-width: 3rem; padding: 3px 3px; border: 0;
   background: none; color: var(--muted); font: inherit; font-size: 0.8rem; cursor: pointer;
 }
-.sheet-close:hover, .sheet-close:focus-visible { color: var(--accent); border-color: currentColor; }
+.sheet-close .btn-label { border-bottom: 1px solid var(--line-strong); }
+.sheet-close:hover, .sheet-close:focus-visible { color: var(--accent); }
+.sheet-close:hover .btn-label, .sheet-close:focus-visible .btn-label { border-color: currentColor; }
 .sheet-state {
   display: flex; align-items: center; gap: 7px; margin-top: 8px;
   color: var(--muted); font-size: 0.86rem;
