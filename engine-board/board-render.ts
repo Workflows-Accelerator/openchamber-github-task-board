@@ -512,7 +512,7 @@ export function historyLines(row: TreeRow): string[] {
       lines.push('The last attempt failed.');
       break;
     case 'skipped':
-      lines.push('The last attempt was skipped.');
+      lines.push('The last attempt was set aside.');
       break;
     case 'cancelled':
       lines.push('The last attempt was cancelled.');
@@ -747,6 +747,11 @@ export function detailFields(row: TreeRow, model: TreeModel): DetailField[] {
 
 function progressBlock(model: TreeModel): string {
   const p = progress(model.roots);
+  // A fresh, empty list has no progress to report. The board's one sentence
+  // and the add row carry that state instead of a 0 of 0 metric.
+  if (p.total === 0 && p.archived === 0) {
+    return '';
+  }
   const pct = p.total === 0 ? 0 : Math.round((p.done / p.total) * 100);
   const text = progressText(p);
   const line =
@@ -927,9 +932,9 @@ export function taskActionsHtml(actions: readonly TaskAction[]): string {
       escape(action.path) +
       '" data-post>' +
       hidden +
-      '<button type="submit">' +
+      '<button type="submit"><span class="btn-label">' +
       escape(action.label) +
-      '</button></form>'
+      '</span></button></form>'
     );
   });
   if (buttons.length === 0) {
@@ -964,7 +969,7 @@ export function taskNoteHtml(taskId: string): string {
     '" name="text" rows="3" placeholder="Write a note" required></textarea>' +
     '<p class="sheet-hint">A note is added under what is already there. ' +
     'Nothing above it changes.</p>' +
-    '<button type="submit">Add note</button>' +
+    '<button type="submit"><span class="btn-label">Add note</span></button>' +
     '</form>'
   );
 }
@@ -1216,7 +1221,9 @@ function listRow(
               dialogId(row),
             )}" data-task="${esc(row.task_id)}" aria-label="Facts for ${esc(
               titleOf(row),
-            )}, ${esc(counts)}">${esc(counts)}</button>`
+            )}, ${esc(counts)}"><span class="btn-label">${esc(
+              counts,
+            )}</span></button>`
           : ''}
         ${holdsLine}
         ${wait}
@@ -1247,13 +1254,24 @@ function listRow(
 // The list body is the page's no-JS floor and the data source the board's
 // inline script projects into lanes. Everything a card needs is an attribute or
 // a child of the row, so the script never asks the network for anything.
-function listBody(model: TreeModel, view: BoardView): string {
+function listBody(model: TreeModel, view: BoardView, served = false): string {
   const p = progress(model.roots);
   const rows = byId(model);
+  if (p.total === 0 && p.archived === 0) {
+    return `<header class="list-head">
+    <div>
+      <h1>All tasks</h1>
+    </div>
+  </header>
+  <p class="empty-note">${
+    served ? 'No tasks yet. Add the first one above.' : 'No tasks yet.'
+  }</p>`;
+  }
+  // The count is the page's progress line, printed once. The list adds no
+  // second copy of it under its own heading.
   return `<header class="list-head">
     <div>
       <h1>All tasks</h1>
-      <p class="list-bar"><strong>${plural(p.total, 'task')}</strong><span>·</span><span>${progressText(p)}</span></p>
     </div>
   </header>
   <ul class="tree">${model.roots
@@ -1299,6 +1317,15 @@ body {
 }
 h1, h2, h3, p, ul, dl, dd, figure { margin: 0; }
 a { color: inherit; }
+/* A control's label is one line. A wrapped label is clipped by the button's
+   height, so the button grows to its content instead. The button is a flex
+   box so its own width comes from the label's box, not a separate text
+   measurement. */
+button {
+  display: inline-flex; align-items: center; justify-content: center;
+  white-space: nowrap;
+}
+.btn-label { display: inline-block; white-space: nowrap; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* The page is its own stacking context. Some engines paint the text of an
    element that has no stacking context above later overlays; naming the page
@@ -1379,7 +1406,7 @@ a { color: inherit; }
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .details {
-  padding: 3px 0; border: 0; border-bottom: 1px solid var(--line-strong);
+  min-width: 5rem; padding: 3px 3px; border: 0; border-bottom: 1px solid var(--line-strong);
   background: none; color: var(--muted); font: inherit; font-size: 0.8rem; cursor: pointer;
 }
 .details:hover, .details:focus-visible { color: var(--accent); border-color: currentColor; }
@@ -1482,10 +1509,13 @@ a { color: inherit; }
 .defects h2 { font-size: 0.8rem; letter-spacing: 0.02em; text-transform: uppercase; }
 .defects ul { margin: 6px 0 0; padding-left: 1.1rem; font-size: 0.8rem; line-height: 1.5; }
 .defect-line { margin-top: 6px; font-size: 0.8rem; }
-.tree { margin-top: 6px; }
+.tree { margin-top: 6px; padding-left: 0; }
 .tree ul { list-style: none; margin: 0; padding: 0; }
 .tree li { list-style: none; }
 .node-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; }
+/* A leaf has no fold control, so it gets no blank gutter: its title starts at
+   the same edge as the page instead of under an invisible column. */
+.node-row.is-leaf .disclosure-spacer { display: none; }
 .disclosure, .disclosure-spacer { flex: 0 0 24px; width: 24px; height: 24px; }
 .disclosure {
   display: inline-flex; align-items: center; justify-content: center;
@@ -1545,11 +1575,8 @@ html.js .node-main .enter:hover {
   font-family: var(--serif); font-weight: 400;
   font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.1;
 }
-.list-bar {
-  display: flex; align-items: baseline; gap: 8px 14px; flex-wrap: wrap;
-  margin-top: 6px; color: var(--muted); font-size: 0.84rem;
-}
-.list-bar strong { color: var(--ink); font-weight: 700; }
+/* The fresh, empty list. One sentence; the add row above is the action. */
+.empty-note { margin-top: 18px; color: var(--muted); font-size: 1rem; }
 .foot {
   margin-top: 48px; padding-top: 14px; border-top: 1px solid var(--line);
   color: var(--muted); font-size: 0.76rem; line-height: 1.6;
@@ -1616,7 +1643,7 @@ html.js .node-main .enter:hover {
   line-height: 1.2; overflow-wrap: anywhere;
 }
 .sheet-close {
-  flex: none; padding: 3px 0; border: 0; border-bottom: 1px solid var(--line-strong);
+  flex: none; min-width: 3rem; padding: 3px 3px; border: 0; border-bottom: 1px solid var(--line-strong);
   background: none; color: var(--muted); font: inherit; font-size: 0.8rem; cursor: pointer;
 }
 .sheet-close:hover, .sheet-close:focus-visible { color: var(--accent); border-color: currentColor; }
@@ -1714,6 +1741,11 @@ html.js .node-main .enter:hover {
    a line, and the title starts at the row's own edge rather than in a second
    column below it. */
 @media (max-width: 600px) {
+  /* Equal insets: the sheet is a panel on the page, not a page flush to one
+     edge with its rounded corner cut. */
+  .sheet {
+    left: 16px; right: 16px; width: auto; max-width: none; margin: 0;
+  }
   .node-row {
     flex-wrap: nowrap; align-items: center; gap: 8px;
     padding: 9px 0; border-bottom: 1px solid var(--line);
@@ -1780,6 +1812,9 @@ const AUTHORING_CSS = `
 .add-line input::placeholder { color: var(--faint); }
 .add-line button {
   flex: none; padding: 8px 16px; border: 1px solid var(--accent);
+  /* Enough room for the longest label this build can print; the label itself
+     never wraps, so the button cannot be narrower than its content. */
+  min-width: 6rem;
   border-radius: 10px; background: var(--accent); color: var(--paper);
   font: inherit; font-size: 0.86rem; font-weight: 700; cursor: pointer;
 }
@@ -1795,7 +1830,7 @@ const AUTHORING_CSS = `
 }
 .sheet-actions form { flex: none; margin: 0; }
 .sheet-actions button, .sheet-note-form button {
-  padding: 6px 13px; border: 1px solid var(--line-strong); border-radius: 9px;
+  min-width: 6rem; padding: 6px 13px; border: 1px solid var(--line-strong); border-radius: 9px;
   background: var(--surface); color: var(--ink);
   font: inherit; font-size: 0.84rem; white-space: nowrap; cursor: pointer;
 }
@@ -2286,7 +2321,10 @@ ${served ? AUTHORING_SCRIPT : ''}
         details.className = 'details';
         details.setAttribute('data-dialog', owner.dialog);
         details.setAttribute('data-task', owner.task);
-        details.textContent = 'Details';
+        var detailsLabel = document.createElement('span');
+        detailsLabel.className = 'btn-label';
+        detailsLabel.textContent = 'Details';
+        details.appendChild(detailsLabel);
         side.appendChild(details);
       }
     }
@@ -2616,11 +2654,21 @@ ${served ? AUTHORING_SCRIPT : ''}
     root.textContent = '';
     if (scope !== null) root.appendChild(crumbs(scope, byTask));
     root.appendChild(header(scope, cards));
-    root.appendChild(level(cards, plan));
-    if (cards.length > 0) {
-      var lanes = lanesNode(plan, byTask);
-      root.appendChild(lanes);
-      drawEdges(lanes, plan);
+    if (cards.length === 0 && scope === null) {
+      // A fresh list: one sentence, and the add row above it is the action.
+      var empty = document.createElement('p');
+      empty.className = 'empty-note';
+      empty.textContent = SERVED
+        ? 'No tasks yet. Add the first one above.'
+        : 'No tasks yet.';
+      root.appendChild(empty);
+    } else {
+      root.appendChild(level(cards, plan));
+      if (cards.length > 0) {
+        var lanes = lanesNode(plan, byTask);
+        root.appendChild(lanes);
+        drawEdges(lanes, plan);
+      }
     }
     root.setAttribute('data-scope', scopeKey);
     setDocumentTitle(scope);
@@ -2816,7 +2864,10 @@ ${served ? AUTHORING_SCRIPT : ''}
     close.className = 'sheet-close';
     close.type = 'button';
     close.setAttribute('aria-label', 'Close details');
-    close.textContent = 'Close';
+    var closeLabel = document.createElement('span');
+    closeLabel.className = 'btn-label';
+    closeLabel.textContent = 'Close';
+    close.appendChild(closeLabel);
     head.appendChild(close);
     // The header is a sibling of the scrolling body, so Close stays put.
     sheet.appendChild(head);
@@ -3014,7 +3065,7 @@ function addLine(): string {
   <label class="add-label" for="add-task-title">Add a task</label>
   <div class="add-row">
     <input id="add-task-title" type="text" name="title" maxlength="200" required autocomplete="off" placeholder="What needs doing?" aria-label="Add a task">
-    <button type="submit">Add task</button>
+    <button type="submit"><span class="btn-label">Add task</span></button>
   </div>
 </form>`;
 }
@@ -3084,7 +3135,11 @@ export function renderBoardPage(
   const body = `<div class="board-scope" id="board-root" data-default="${esc(
     defaultKey ?? '',
   )}" data-tree-state="${esc(model.tree_state)}"></div>
-  <div class="nojs-tree" id="tree-source">${listBody(model, 'board')}</div>
+  <div class="nojs-tree" id="tree-source">${listBody(
+    model,
+    'board',
+    options.served === true,
+  )}</div>
   <script type="application/json" id="board-data">${data}</script>`;
   return shell(model, {
     view: 'board',
@@ -3105,7 +3160,7 @@ export function renderListPage(
   const data = JSON.stringify(
     boardData(model, { served: options.served === true }),
   ).replace(/</g, '\\u003c');
-  const body = `${listBody(model, 'list')}
+  const body = `${listBody(model, 'list', options.served === true)}
   <script type="application/json" id="board-data">${data}</script>`;
   return shell(model, {
     view: 'list',

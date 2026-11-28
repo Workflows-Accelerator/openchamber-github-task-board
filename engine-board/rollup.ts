@@ -90,7 +90,7 @@ export function progressText(p: Progress): string {
   let line = `${p.done} of ${p.total} done`;
   if (p.failed > 0) line += ` · ${p.failed} failed`;
   if (p.cancelled > 0) line += ` · ${p.cancelled} cancelled`;
-  if (p.skipped > 0) line += ` · ${p.skipped} skipped`;
+  if (p.skipped > 0) line += ` · ${p.skipped} set aside`;
   if (p.archived > 0) line += ` · ${p.archived} archived`;
   return line;
 }
@@ -137,7 +137,8 @@ export const STATE_WORDS: Record<RestState, string> = {
   done: 'Done',
   failed: 'Failed',
   cancelled: 'Cancelled',
-  skipped: 'Skipped',
+  // One state, one word: the row's lane and the sheet's State both say this.
+  skipped: 'Set aside',
 };
 
 export function laneOf(state: string, phase: string | null): Lane | 'unknown' {

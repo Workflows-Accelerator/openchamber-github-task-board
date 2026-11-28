@@ -44,6 +44,7 @@ import {
   renderListPage,
   sheetFieldsHtml,
   sourceLabel,
+  stateWord,
 } from '../engine-board/board-render.ts';
 import {
   parseHash,
@@ -850,7 +851,9 @@ test('an empty read is the only case that says the tree has no tasks', () => {
   assert.equal(model.nodes_read, 0);
   assert.equal(model.total, 0);
   const html = renderBoardPage(model);
-  assert.ok(html.includes('No tasks in this tree'));
+  assert.ok(html.includes('No tasks yet.'));
+  assert.equal(html.includes('No tasks in this tree'), false);
+  assert.equal(html.includes('0 tasks'), false);
   assert.equal(html.includes('could not be placed'), false);
 });
 
@@ -1941,7 +1944,7 @@ test('progress is done plus the settled states, never one word for both', () => 
   });
   // The denominator includes skipped work; the numerator does not absorb it.
   const html = renderBoardPage(model);
-  assert.ok(html.includes('0 of 2</strong> done · 1 skipped'));
+  assert.ok(html.includes('0 of 2</strong> done · 1 set aside'));
 });
 
 test('every settled row is accounted for, and every open row is visibly left over', () => {
@@ -2001,10 +2004,15 @@ test('one text builder prints the same buckets on the Board and the List', () =>
     }),
   );
   const p = progress(model.roots);
-  const line = '1 of 4 done · 1 failed · 1 cancelled · 1 skipped';
+  const line = '1 of 4 done · 1 failed · 1 cancelled · 1 set aside';
   assert.equal(progressText(p), line);
-  assert.ok(renderBoardPage(model).includes(line));
-  assert.ok(renderListPage(model).includes(line));
+  // The progress line bolds the numerator; the words after it are the same
+  // builder's output, and neither view prints a second copy.
+  const painted =
+    '1 of 4</strong> done · 1 failed · 1 cancelled · 1 set aside';
+  assert.ok(renderBoardPage(model).includes(painted));
+  assert.ok(renderListPage(model).includes(painted));
+  assert.equal(renderListPage(model).includes('1 of 4 done · 1 failed'), false);
 });
 
 test('a container with only archived work leads with the archived count', () => {
@@ -2033,7 +2041,9 @@ test('a container with only archived work leads with the archived count', () => 
   );
   const html = renderBoardPage(model);
   assert.ok(
-    html.includes('>2 archived inside · no live work</button>'),
+    html.includes(
+      '<span class="btn-label">2 archived inside · no live work</span>',
+    ),
   );
 });
 
@@ -2051,7 +2061,7 @@ test('the container counts line is a facts button, named for what it opens', () 
   const html = renderBoardPage(model);
   assert.ok(
     html.includes(
-      '<button type="button" class="row-count" data-dialog="d-box" data-task="box" aria-label="Facts for Box of work, 2 inside · 1 done">2 inside · 1 done</button>',
+      '<button type="button" class="row-count" data-dialog="d-box" data-task="box" aria-label="Facts for Box of work, 2 inside · 1 done"><span class="btn-label">2 inside · 1 done</span></button>',
     ),
   );
   // A title that was read costs no page bytes and no flag.
@@ -2590,7 +2600,7 @@ test('the panel names both dependency directions, and only the edge says satisfi
   assert.equal(
     waits.value,
     'Approve the pricing copy (done), Check the release notes, ' +
-      'A done row with no accepted edge and Draft the pricing model (skipped).',
+      'A done row with no accepted edge and Draft the pricing model (set aside).',
   );
   const holds = sections.primary.find((field) => field.label === 'Holds up');
   assert.ok(holds, 'the first screen has a Holds up field');
@@ -3022,7 +3032,7 @@ test('defect 4: a title takes the card width instead of a 153 px column', () => 
 test('defect 5: the phone list is one line per row', () => {
   const html = renderListPage(round25Model());
   assert.ok(html.includes('@media (max-width: 600px)'));
-  assert.match(html, /@media \(max-width: 600px\) \{\s*\.node-row \{[^}]*flex-wrap: nowrap/);
+  assert.match(html, /@media \(max-width: 600px\) \{[\s\S]*?\.node-row \{[^}]*flex-wrap: nowrap/);
   assert.match(html, /\.row-state \{[^}]*margin-left: auto/);
   assert.equal(/\.row-state \{ flex: 0 0 100%/.test(html), false);
 });
@@ -3082,7 +3092,7 @@ test('defect 12: adding a task is a labelled action, not a search bar', () => {
   const html = renderBoardPage(round25Model(), { served: true });
   assert.ok(html.includes('<label class="add-label" for="add-task-title">Add a task</label>'));
   assert.ok(html.includes('placeholder="What needs doing?"'));
-  assert.ok(html.includes('>Add task</button>'));
+  assert.ok(html.includes('<span class="btn-label">Add task</span>'));
   assert.match(html, /\.add-line \.add-row \{[^}]*max-width: 34rem/);
 });
 
@@ -3091,4 +3101,131 @@ test('defect 13: a title without script is text, not a dead button', () => {
   assert.equal(/<button class="enter"/.test(html), false);
   assert.ok(html.includes('<span class="enter">Say hello to the board</span>'));
   assert.ok(html.includes('html.js .node-main .enter'));
+});
+
+// ------------------------------------------------------- round 26 regressions
+// Six finish defects: a clipped label, three names for one state, a repeated
+// count, a sheet flush to one edge, a scriptless duplicate, and the empty board
+// the owner will see first.
+
+function round26Model() {
+  return buildTree(
+    snapshotOf({
+      prov: provenance({
+        read_at: '2026-11-28T09:00:00Z',
+        engine_commit: 'r26',
+      }),
+      nodes: [
+        node('r', '$root', 'ready', null),
+        node('a', 'a', 'skipped', 'r', { title: 'Optional check' }),
+        node('b', 'b', 'done', 'r', { title: 'Collect evidence' }),
+        node('c', 'c', 'draft', 'r', { title: 'Write it down' }),
+      ],
+      rootTaskId: 'r',
+      statuses: [
+        statusOf('a', 'skipped', {
+          title: 'Optional check',
+          attempts: [{ ordinal: 1, end_reason: 'skipped', outcome: 'skipped' }],
+        }),
+        statusOf('b', 'done', { title: 'Collect evidence' }),
+        statusOf('c', 'draft', { title: 'Write it down' }),
+      ],
+    }),
+  );
+}
+
+// The text a person reads: the data block and the stylesheet are removed, then
+// the tags. Attributes cannot stand in for copy.
+function paintedText(html) {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function occurrences(text, word) {
+  return text.split(word).length - 1;
+}
+
+test('defect 1: a button label is one line, never clipped by its height', () => {
+  const html = renderBoardPage(round26Model(), { served: true });
+  // The shared rule makes every control's label a single line; the label is
+  // its own inline box so a test can measure it against the button.
+  assert.match(html, /button \{[\s\S]*?white-space: nowrap;/);
+  assert.match(html, /\.btn-label \{ display: inline-block; white-space: nowrap; \}/);
+  assert.match(html, /\.btn-label \{ display: inline-block; white-space: nowrap; \}/);
+  assert.ok(html.includes('<span class="btn-label">Add task</span>'));
+  assert.ok(html.includes('<span class="btn-label">Add note</span>'));
+  // The sheet's Close is built at runtime from the same label span.
+  assert.ok(html.includes("closeLabel.className = 'btn-label'"));
+  assert.ok(html.includes("closeLabel.textContent = 'Close'"));
+});
+
+test('defect 2: the painted board and list say Set aside, never skipped', () => {
+  assert.equal(stateWord('skipped'), 'Set aside');
+  const board = paintedText(renderBoardPage(round26Model(), { served: true }));
+  const list = paintedText(renderListPage(round26Model(), { served: true }));
+  const p = progress(round26Model().roots);
+  for (const text of [board, list]) {
+    assert.equal(/skipped/i.test(text), false, 'one state has one name');
+    assert.ok(text.includes('Set aside'), 'the row names the state');
+    assert.ok(text.includes(`${p.skipped} set aside`), 'the header names it the same way');
+  }
+});
+
+test('defect 2: a skipped attempt is set aside in the history too', () => {
+  const model = round26Model();
+  const row = flattenTree(model.roots).find((candidate) => candidate.node_key === 'a');
+  assert.deepEqual(historyLines(row), [
+    'Attempted once.',
+    'The last attempt was set aside.',
+  ]);
+  assert.equal(historyLines(row).join(' ').includes('skipped'), false);
+});
+
+test('defect 3: the List prints the count once', () => {
+  const model = round26Model();
+  const line = progressText(progress(model.roots));
+  const list = paintedText(renderListPage(model, { served: true }));
+  assert.equal(occurrences(list, line), 1, 'the count appears in one place');
+  assert.equal(list.includes('3 tasks'), false, 'no second total under the heading');
+  // The scriptless floor on the Board carries it once as well.
+  const board = paintedText(renderBoardPage(model, { served: true }));
+  assert.equal(occurrences(board, line), 1);
+});
+
+test('defect 5: the scriptless tree has one count and no orphan indent', () => {
+  const html = renderListPage(round26Model(), { served: true });
+  // The top-level list starts at the page edge; a leaf has no fold control, so
+  // it gets no blank column before its title.
+  assert.match(html, /\.tree \{ margin-top: 6px; padding-left: 0; \}/);
+  assert.match(html, /\.node-row\.is-leaf \.disclosure-spacer \{ display: none; \}/);
+  assert.equal(html.includes('class="list-bar"'), false);
+});
+
+test('defect 6: an empty read renders one sentence and the add row', () => {
+  const empty = buildTree(
+    snapshotOf({ nodes: [node('r', '$root', 'ready', null)], rootTaskId: 'r' }),
+  );
+  const served = renderBoardPage(empty, { served: true });
+  const text = paintedText(served);
+  assert.equal(text.includes('0 tasks'), false, 'no zero metric');
+  assert.equal(text.includes('No tasks in this tree'), false, 'not a machine sentence');
+  assert.equal(
+    occurrences(text, 'No tasks yet. Add the first one above.'),
+    1,
+    'one sentence says what to do',
+  );
+  assert.ok(served.includes('name="title"'), 'the add row is present');
+  assert.equal(served.includes('role="progressbar"'), false, 'no empty progress bar');
+  assert.equal(text.includes('Not started'), false, 'no empty lane as a heading');
+
+  const plain = renderBoardPage(empty);
+  const plainText = paintedText(plain);
+  assert.equal(occurrences(plainText, 'No tasks yet.'), 1);
+  assert.equal(plainText.includes('Add the first one above'), false);
+  assert.equal(plain.includes('<form'), false, 'the artefact carries no controls');
+  assert.equal(plain.includes('name="title"'), false);
 });

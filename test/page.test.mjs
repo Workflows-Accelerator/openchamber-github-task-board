@@ -573,7 +573,7 @@ test(
     // 1a: the root chip is gone; the level line names both classes.
     assert.equal(loaded.rootChips, 0, 'no root task count chip');
     assert.equal(loaded.level, '3 tasks');
-    assert.equal(loaded.progress, '1 of 5 done · 1 skipped · 4 archived');
+    assert.equal(loaded.progress, '1 of 5 done · 1 set aside · 4 archived');
     // Slice 8: the top level draws no line, and the word at top left is home.
     assert.equal(loaded.edges, 0, 'no in-level edge at the top');
     assert.deepEqual(loaded.home, { text: 'Engine board', href: 'index.html#board', underline: '1px' });
@@ -1116,12 +1116,14 @@ test(
       return {
         page: document.body.getAttribute('data-page'),
         here: tag ? tag.closest('li').getAttribute('data-key') : null,
-        bar: document.querySelector('.list-bar').textContent,
+        bar: document.querySelector('.list-bar'),
+        progress: document.querySelector('.progress-line').textContent,
       };
     })()`);
     assert.equal(list.page, 'list');
     assert.equal(list.here, 'box');
-    assert.ok(list.bar.includes('1 of 5 done · 1 skipped · 4 archived'));
+    assert.equal(list.bar, null, 'the List prints its count once, not under the heading too');
+    assert.equal(list.progress, '1 of 5 done · 1 set aside · 4 archived');
 
     // ---- no errors on a page that works ------------------------------------
     assert.deepEqual(await page.evaluate('window.__pageErrors'), []);
@@ -1211,7 +1213,7 @@ test(
     assert.equal(cold.scope, 'box');
     assert.equal(cold.cards, 4);
     assert.equal(cold.level, '4 tasks · 2 archived');
-    assert.equal(cold.progress, '1 of 5 done · 1 skipped · 4 archived');
+    assert.equal(cold.progress, '1 of 5 done · 1 set aside · 4 archived');
     assert.equal(cold.here, 'box');
     assert.equal(cold.title, 'Box of work · Engine board');
     const coldSkin = await page.evaluate(`(function () {
@@ -3416,10 +3418,19 @@ test(
     })()`);
     for (const row of rows) {
       assert.ok(row.row.height <= 64, `${row.key} is one line (${row.row.height} px tall)`);
-      assert.ok(
-        row.title.left >= row.target.right + 7,
-        `${row.key} title starts after the fold target (${row.title.left} >= ${row.target.right})`,
-      );
+      if (row.target && row.target.width > 0) {
+        assert.ok(
+          row.title.left >= row.target.right + 7,
+          `${row.key} title starts after the fold target (${row.title.left} >= ${row.target.right})`,
+        );
+      } else {
+        // A leaf has no fold control, so it gets no dead gutter: its title
+        // starts at the row's own edge.
+        assert.ok(
+          row.title.left - row.row.left <= 8,
+          `${row.key} leaf title starts at the row edge (${row.title.left} vs ${row.row.left})`,
+        );
+      }
       assert.ok(
         Math.abs(row.title.top - row.state.top) <= 6,
         `${row.key} title and state share a line`,
@@ -3432,6 +3443,430 @@ test(
       assert.equal(row.tag, 'SPAN', `${row.key} leaf title is text without script`);
     }
     assert.equal(/\btsk_/.test(await page.evaluate('document.body.innerText')), false);
+    assert.deepEqual(page.exceptions, []);
+  },
+);
+
+// The round 26 finish review measured six defects in the real page: a clipped
+// Add label, three names for one state, a repeated count, a sheet flush to one
+// edge, a scriptless duplicate gutter, and an empty board nobody had looked at.
+// The unit suite pins the markup and the copy; this test pins the pixels and
+// the empty first view.
+test(
+  'round 26: the Add label, one state word, one count, the sheet insets and the empty board',
+  { timeout: 120000 },
+  async (t) => {
+    requireObscura();
+    const skippedAttempt = {
+      ordinal: 1,
+      end_reason: 'skipped',
+      outcome: 'skipped',
+    };
+    const model = buildTree({
+      provenance: {
+        source_kind: 'live',
+        read_at: '2026-11-28T09:00:00Z',
+        engine_commit: 'r26page',
+        schema_revision: 8,
+        operations: ['serve: read the graph'],
+        port_only_steps: [],
+        unobserved_states: [],
+      },
+      project: { project_id: 'p', config_revision: 1, max_concurrency: 2 },
+      runners: [],
+      runners_available: true,
+      graph: {
+        nodes: [
+          { task_id: 'root', node_key: '$root', rest_state: 'ready', parent_task_id: null },
+          {
+            task_id: 'a',
+            node_key: 'a',
+            rest_state: 'skipped',
+            parent_task_id: 'root',
+            title: 'Optional check',
+            actions: [
+              { verb: 'start', label: 'Start now', path: '/api/tasks/a/start', fields: {} },
+            ],
+          },
+          { task_id: 'b', node_key: 'b', rest_state: 'done', parent_task_id: 'root', title: 'Collect evidence' },
+          { task_id: 'c', node_key: 'c', rest_state: 'draft', parent_task_id: 'root', title: 'Write it down' },
+        ],
+        edges: [],
+      },
+      statuses: [
+        {
+          task_id: 'a',
+          rest_state: 'skipped',
+          phase: null,
+          wait: null,
+          hold: null,
+          handoff_revision: 1,
+          title: 'Optional check',
+          attempts: [skippedAttempt],
+        },
+        { task_id: 'b', rest_state: 'done', phase: 'ended', wait: null, hold: null, handoff_revision: 1, title: 'Collect evidence' },
+        { task_id: 'c', rest_state: 'draft', phase: null, wait: null, hold: null, handoff_revision: 1, title: 'Write it down' },
+      ],
+      tree_key: 'tree',
+      root_task_id: 'root',
+    });
+    const empty = buildTree({
+      provenance: {
+        source_kind: 'live',
+        read_at: '2026-11-28T09:00:00Z',
+        engine_commit: 'r26page',
+        schema_revision: 8,
+        operations: ['serve: read the graph'],
+        port_only_steps: [],
+        unobserved_states: [],
+      },
+      project: { project_id: 'p', config_revision: 1, max_concurrency: 2 },
+      runners: [],
+      runners_available: true,
+      graph: {
+        nodes: [{ task_id: 'root', node_key: '$root', rest_state: 'ready', parent_task_id: null }],
+        edges: [],
+      },
+      statuses: [],
+      tree_key: 'tree',
+      root_task_id: 'root',
+    });
+
+    const boardHtml = renderBoardPage(model, { served: true });
+    const listHtml = renderListPage(model, { served: true });
+    const dir = mkdtempSync(join(tmpdir(), 'engine-board-round26-'));
+    const boardFile = join(dir, 'index.html');
+    const listFile = join(dir, 'list.html');
+    const scriptlessFile = join(dir, 'scriptless.html');
+    const emptyFile = join(dir, 'empty.html');
+    const emptyPlainFile = join(dir, 'empty-plain.html');
+    writeFileSync(boardFile, boardHtml);
+    writeFileSync(listFile, listHtml);
+    writeFileSync(scriptlessFile, withoutScripts(boardHtml));
+    writeFileSync(emptyFile, renderBoardPage(empty, { served: true }));
+    writeFileSync(emptyPlainFile, renderBoardPage(empty));
+
+    const port = await freePort();
+    const server = spawn(
+      'obscura',
+      ['serve', '--port', String(port), '--allow-file-access'],
+      { stdio: 'ignore' },
+    );
+    let browser;
+    t.after(() => {
+      browser?.close();
+      server.kill('SIGTERM');
+      rmSync(dir, { recursive: true, force: true });
+    });
+    const version = await waitForJson(`http://127.0.0.1:${port}/json/version`);
+    browser = connect(version.webSocketDebuggerUrl);
+    await browser.open;
+    const page = await openPage(browser, pathToFileURL(boardFile).href);
+
+    const MEASURE = `(function () {
+      function box(el) {
+        var r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+      }
+      var out = [];
+      Array.prototype.forEach.call(document.querySelectorAll('button'), function (b) {
+        var text = b.textContent.trim();
+        var boxed = b.getBoundingClientRect();
+        if (!text || boxed.width === 0 || boxed.height === 0) return;
+        var cs = getComputedStyle(b);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return;
+        var labelEl = b.querySelector('.btn-label') || b;
+        var label = labelEl.getBoundingClientRect();
+        var padL = parseFloat(cs.paddingLeft), padR = parseFloat(cs.paddingRight);
+        var padT = parseFloat(cs.paddingTop), padB = parseFloat(cs.paddingBottom);
+        var borL = parseFloat(cs.borderLeftWidth), borR = parseFloat(cs.borderRightWidth);
+        var borT = parseFloat(cs.borderTopWidth), borB = parseFloat(cs.borderBottomWidth);
+        var rect = box(b);
+        out.push({
+          text: text,
+          cls: String(b.className),
+          whiteSpace: cs.whiteSpace,
+          lineHeight: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2,
+          box: rect,
+          label: { left: label.left, top: label.top, right: label.right, bottom: label.bottom, width: label.width, height: label.height },
+          content: {
+            left: rect.left + borL + padL,
+            top: rect.top + borT + padT,
+            right: rect.right - borR - padR,
+            bottom: rect.bottom - borB - padB,
+          },
+          scroll: { width: b.scrollWidth, height: b.scrollHeight, clientWidth: b.clientWidth, clientHeight: b.clientHeight },
+        });
+      });
+      return out;
+    })()`;
+
+    function assertButtonsFit(buttons, where, min = 1) {
+      assert.ok(buttons.length >= min, `${where}: the page draws its buttons (${buttons.length})`);
+      for (const b of buttons) {
+        assert.ok(
+          b.label.left >= b.content.left - 0.75 &&
+            b.label.right <= b.content.right + 0.75 &&
+            b.label.top >= b.content.top - 0.75 &&
+            b.label.bottom <= b.content.bottom + 0.75,
+          `${where}: "${b.text}" label fits its content box ` +
+            `(${JSON.stringify(b.label)} in ${JSON.stringify(b.content)})`,
+        );
+        assert.ok(
+          b.scroll.width <= b.scroll.clientWidth + 1 &&
+            b.scroll.height <= b.scroll.clientHeight + 1,
+          `${where}: "${b.text}" does not overflow its button`,
+        );
+      }
+    }
+
+    function addButton(buttons) {
+      return buttons.find((b) => b.text === 'Add task');
+    }
+
+    // ---- 1: the Add label at 1280 ---------------------------------------
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await page.navigate(pathToFileURL(boardFile).href);
+    await until(
+      page,
+      "document.querySelector('#board-root .card[data-task=\"a\"]') !== null",
+      'the board draws its cards',
+    );
+    let buttons = await page.evaluate(MEASURE);
+    assertButtonsFit(buttons, 'board 1280');
+    let add = addButton(buttons);
+    assert.ok(add, 'the add button is measured');
+    assert.equal(add.whiteSpace, 'nowrap', 'the Add label never wraps at 1280');
+    assert.ok(
+      add.label.height <= add.lineHeight * 1.5,
+      `the Add label is one line at 1280 (${add.label.height} px)`,
+    );
+    const progressTop = await page.evaluate(
+      "document.querySelector('.progress').getBoundingClientRect().top",
+    );
+    assert.ok(
+      add.box.bottom <= progressTop + 0.5,
+      `the Add button clears the progress bar (${add.box.bottom} <= ${progressTop})`,
+    );
+
+    // ---- 2: one state word, on the page and in the sheet -----------------
+    const bodyText = await page.evaluate('document.body.innerText');
+    assert.equal(/skipped/i.test(bodyText), false, 'the header and rows never say skipped');
+    assert.ok(bodyText.includes('Set aside'), 'the row names the state Set aside');
+    assert.ok(bodyText.includes('1 set aside'), 'the header names the state Set aside');
+
+    await page.evaluate(
+      `document.querySelector('#board-root .card[data-task="a"] .card-open').click()`,
+    );
+    await until(
+      page,
+      "document.querySelector('dialog.sheet[open]') !== null",
+      'the optional task opens',
+    );
+    const sheetText = await page.evaluate(
+      "document.querySelector('dialog.sheet[open]').innerText",
+    );
+    assert.equal(/skipped/i.test(sheetText), false, 'the sheet never says skipped');
+    assert.ok(sheetText.includes('Set aside'), 'the sheet state says Set aside');
+    assert.ok(
+      sheetText.includes('The last attempt was set aside.'),
+      'the history uses the same word',
+    );
+    // Defect 1 also covers the dialog's actions and the note button.
+    buttons = await page.evaluate(MEASURE);
+    assertButtonsFit(buttons, 'board 1280 with the sheet open', 4);
+
+    // ---- 1 and 4: the Add label and the sheet at 390 --------------------
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 1,
+      mobile: true,
+    });
+    await until(page, 'window.innerWidth === 390', 'the phone viewport applies');
+    buttons = await page.evaluate(MEASURE);
+    assertButtonsFit(buttons, 'board 390 with the sheet open', 4);
+    add = addButton(buttons);
+    assert.equal(add.whiteSpace, 'nowrap', 'the Add label never wraps at 390');
+    assert.ok(
+      add.label.height <= add.lineHeight * 1.5,
+      `the Add label is one line at 390 (${add.label.height} px)`,
+    );
+    const insets = await page.evaluate(`(function () {
+      var sheet = document.querySelector('dialog.sheet[open]');
+      var r = sheet.getBoundingClientRect();
+      return { left: r.left, right: window.innerWidth - r.right, width: r.width, view: window.innerWidth };
+    })()`);
+    assert.ok(insets.left >= 8, `the sheet has a left inset (${insets.left} px)`);
+    assert.ok(insets.right >= 8, `the sheet has a right inset (${insets.right} px)`);
+    assert.ok(
+      Math.abs(insets.left - insets.right) <= 1,
+      `the insets are symmetric (${insets.left} vs ${insets.right})`,
+    );
+    await page.evaluate(`document.querySelector('dialog.sheet[open]').close()`);
+
+    // ---- 1 and 3: the List button and its single count -------------------
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await page.navigate(pathToFileURL(listFile).href);
+    await until(
+      page,
+      "document.querySelectorAll('.node-row').length >= 2",
+      'the list draws its rows',
+    );
+    buttons = await page.evaluate(MEASURE);
+    assertButtonsFit(buttons, 'list 1280');
+    add = addButton(buttons);
+    assert.equal(add.whiteSpace, 'nowrap', 'the List Add label never wraps');
+    const list = await page.evaluate(`(function () {
+      var progress = document.querySelector('.progress-line').textContent;
+      return {
+        text: document.body.innerText,
+        progress: progress,
+        bars: document.querySelectorAll('.list-bar').length,
+      };
+    })()`);
+    assert.equal(list.bars, 0, 'the List prints no second count under its heading');
+    assert.equal(
+      list.text.split(list.progress).length - 1,
+      1,
+      'the List progress line appears once',
+    );
+    assert.equal(/skipped/i.test(list.text), false, 'the List never says skipped');
+
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 1,
+      mobile: true,
+    });
+    await until(page, 'window.innerWidth === 390', 'the phone viewport applies again');
+    buttons = await page.evaluate(MEASURE);
+    assertButtonsFit(buttons, 'list 390');
+    add = addButton(buttons);
+    assert.equal(add.whiteSpace, 'nowrap', 'the List Add label never wraps at 390');
+    assert.ok(
+      add.label.height <= add.lineHeight * 1.5,
+      `the List Add label is one line at 390 (${add.label.height} px)`,
+    );
+
+    // ---- 5: the scriptless floor ---------------------------------------
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await page.navigate(pathToFileURL(scriptlessFile).href);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const floor = await page.evaluate(`(function () {
+      function box(el) { var r = el.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width }; }
+      var tree = document.getElementById('tree-source');
+      var row = document.querySelector('#tree-source .node-row.is-leaf');
+      var title = row ? row.querySelector('.enter') : null;
+      return {
+        js: document.documentElement.classList.contains('js'),
+        treeDisplay: getComputedStyle(tree).display,
+        text: document.body.innerText,
+        progress: (document.querySelector('.progress-line') || {}).textContent || '',
+        row: row ? box(row) : null,
+        title: title ? box(title) : null,
+        spacer: row ? getComputedStyle(row.querySelector('.disclosure-spacer')).display : null,
+      };
+    })()`);
+    assert.equal(floor.js, false, 'the scriptless document has no js class');
+    assert.equal(floor.treeDisplay, 'block', 'the no-JS tree is the visible board');
+    assert.equal(
+      floor.text.split(floor.progress).length - 1,
+      1,
+      'the scriptless floor prints one count',
+    );
+    assert.equal(floor.spacer, 'none', 'a leaf has no blank fold gutter');
+    assert.ok(
+      floor.title.left - floor.row.left <= 8,
+      `the scriptless title starts at the row edge (${floor.title.left} vs ${floor.row.left})`,
+    );
+    assert.equal(/skipped/i.test(floor.text), false, 'the scriptless floor uses one state word');
+    buttons = await page.evaluate(MEASURE);
+    assertButtonsFit(buttons, 'scriptless 1280');
+    assert.equal(addButton(buttons).whiteSpace, 'nowrap');
+
+    // ---- 6: the empty board the owner sees first ------------------------
+    await page.navigate(pathToFileURL(emptyFile).href);
+    await until(
+      page,
+      "document.querySelector('#board-root .empty-note') !== null",
+      'the empty board draws its sentence',
+    );
+    const emptyView = await page.evaluate(`(function () {
+      return {
+        text: document.body.innerText,
+        cards: document.querySelectorAll('#board-root .card').length,
+        lanes: document.querySelectorAll('#board-root .lane').length,
+        forms: document.querySelectorAll('form.add-line').length,
+        progress: document.querySelectorAll('[role="progressbar"]').length,
+        emptyNotes: document.querySelectorAll('.empty-note').length,
+        visibleNotes: Array.prototype.filter.call(
+          document.querySelectorAll('.empty-note'),
+          function (n) { return n.offsetParent !== null; },
+        ).length,
+      };
+    })()`);
+    assert.equal(emptyView.cards, 0, 'the empty board has no cards');
+    assert.equal(emptyView.lanes, 0, 'the empty board has no lane headings');
+    assert.equal(emptyView.progress, 0, 'the empty board shows no progress bar');
+    assert.equal(emptyView.forms, 1, 'the add row is present');
+    assert.equal(
+      emptyView.text.split('No tasks yet. Add the first one above.').length - 1,
+      1,
+      'one sentence says what to do',
+    );
+    assert.equal(emptyView.text.includes('0 tasks'), false, 'no zero metric');
+    assert.equal(emptyView.text.includes('No tasks in this tree'), false, 'no machine sentence');
+    assert.equal(emptyView.visibleNotes, 1, 'the sentence is painted once');
+    buttons = await page.evaluate(MEASURE);
+    assertButtonsFit(buttons, 'empty board 1280');
+
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 1,
+      mobile: true,
+    });
+    await until(page, 'window.innerWidth === 390', 'the phone viewport applies for the empty board');
+    buttons = await page.evaluate(MEASURE);
+    assertButtonsFit(buttons, 'empty board 390');
+    add = addButton(buttons);
+    assert.equal(add.whiteSpace, 'nowrap', 'the empty board Add label never wraps');
+
+    await page.navigate(pathToFileURL(emptyPlainFile).href);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const plain = await page.evaluate(`(function () {
+      return {
+        text: document.body.innerText,
+        forms: document.querySelectorAll('form').length,
+        buttons: document.querySelectorAll('button').length,
+        progress: document.querySelectorAll('[role="progressbar"]').length,
+      };
+    })()`);
+    assert.equal(
+      plain.text.split('No tasks yet.').length - 1,
+      1,
+      'the artefact says the same thing once',
+    );
+    assert.equal(plain.text.includes('Add the first one above'), false);
+    assert.equal(plain.forms, 0, 'the artefact carries no form');
+    assert.equal(plain.buttons, 0, 'the artefact carries no button');
+    assert.equal(plain.progress, 0, 'the artefact carries no progress bar');
     assert.deepEqual(page.exceptions, []);
   },
 );
