@@ -767,9 +767,9 @@ function progressBlock(rows: readonly TreeRow[]): string {
       empty
         ? ''
         : ` role="progressbar" aria-label="Done share" aria-valuemin="0" aria-valuemax="${p.total}" aria-valuenow="${p.done}"`
-    }><span class="progress-fill" id="progress-fill"${
-      empty ? '' : ` class="pct-${pct}"`
-    }></span></span>
+    }><span class="progress-fill${
+      empty ? '' : ` pct-${pct}`
+    }" id="progress-fill"></span></span>
   </section>`;
 }
 

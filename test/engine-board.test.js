@@ -1528,7 +1528,14 @@ test('the progress line and no Map tab are on both views', () => {
   const model = fixtureModel();
   for (const html of [renderBoardPage(model), renderListPage(model)]) {
     assert.ok(html.includes('4 of 6</strong> done'));
-    assert.ok(html.includes('class="progress-fill'));
+    // One class attribute, carrying the share: the List never repaints, so a
+    // dropped `pct-N` there leaves the block-width span filling the track.
+    const fill = /<span class="progress-fill pct-(\d+)" id="progress-fill"><\/span>/.exec(
+      html,
+    );
+    assert.ok(fill, 'the static bar carries its width class');
+    assert.equal(fill[1], '67');
+    assert.equal(html.includes('class="progress-fill" id="progress-fill" class='), false);
     assert.equal(html.includes('>Map<'), false);
     assert.equal(html.includes('data-view-link="map"'), false);
   }
@@ -1960,17 +1967,14 @@ test('a row whose payload carried no title says so instead of passing the key of
 
 // ---------------------------------------------------------------- slice 5
 
-function allSettled(model) {
+// Whether the rows handed to `progress` are all settled. It is deliberately
+// one level, not a recursive walk: `progress` counts the level it is given,
+// and a descendant's state is counted at the descendant's own level.
+function allSettled(rows) {
   const terminal = new Set(['done', 'failed', 'cancelled', 'skipped']);
-  let settled = true;
-  const walk = (rows) => {
-    for (const row of rows) {
-      if (row.archived_at === null && !terminal.has(row.rest_state)) settled = false;
-      walk(row.children);
-    }
-  };
-  walk(model.roots);
-  return settled;
+  return rows.every(
+    (row) => row.archived_at !== null || terminal.has(row.rest_state),
+  );
 }
 
 test('progress is done plus the settled states, never one word for both', () => {
@@ -1997,7 +2001,7 @@ test('progress is done plus the settled states, never one word for both', () => 
   assert.ok(html.includes('0 of 2</strong> done · 1 set aside'));
 });
 
-test('every settled row is accounted for, and every open row is visibly left over', () => {
+test('every settled row at one level is accounted for, and every open row there is left over', () => {
   const settled = buildTree(
     snapshotOf({
       nodes: [
@@ -2032,13 +2036,28 @@ test('every settled row is accounted for, and every open row is visibly left ove
     const p = progress(model.roots);
     assert.equal(
       p.done + p.failed + p.cancelled + p.skipped === p.total,
-      allSettled(model),
-      'the settled buckets account for every live row iff no live row is open',
+      allSettled(model.roots),
+      'the settled buckets account for every live row at this level iff no live row there is open',
     );
-    if (!allSettled(model)) {
+    if (!allSettled(model.roots)) {
       assert.ok(p.done + p.failed + p.cancelled + p.skipped < p.total);
     }
   }
+
+  // A container's own level balances even when open work sits below it: the
+  // child belongs to the child's denominator, not to this one.
+  const nested = buildTree(
+    snapshotOf({
+      nodes: [
+        node('r', '$root', 'ready', null),
+        node('a', 'alpha', 'done', 'r'),
+        node('b', 'alpha/child', 'ready', 'a'),
+      ],
+    }),
+  );
+  assert.equal(allSettled(nested.roots), true);
+  assert.equal(allSettled(nested.roots[0].children), false);
+  assert.equal(progress(nested.roots).done, progress(nested.roots).total);
 });
 
 test('one text builder prints the same buckets on the Board and the List', () => {

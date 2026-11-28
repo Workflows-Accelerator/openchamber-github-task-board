@@ -4176,6 +4176,21 @@ test(
     assert.equal(listView.progress, '1 of 3 done');
     assert.equal(listView.parentCounts, '1 task · 1 done');
     assert.equal(listView.activeTab, 'List');
+    // The List never repaints, so its static bar must carry the share itself.
+    // A dropped width class leaves the block span filling the whole track.
+    const listBar = await page.evaluate(`(function () {
+      var fill = document.querySelector('.progress-fill');
+      var track = document.querySelector('.progress-track');
+      return {
+        fill: parseFloat(getComputedStyle(fill).width),
+        track: parseFloat(getComputedStyle(track).width),
+      };
+    })()`);
+    assert.ok(listBar.track > 0, 'the List track has width');
+    assert.ok(
+      Math.abs(listBar.fill / listBar.track - 1 / 3) < 0.02,
+      'the List bar shows one of three, not a full track',
+    );
 
     // ---- a lone container: its header counts the cards it draws -----------
     await page.navigate(stub.origin + '/box.html');
