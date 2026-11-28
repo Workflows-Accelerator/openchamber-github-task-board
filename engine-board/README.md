@@ -140,7 +140,7 @@ The model and the page use INTERFACE §2's words, not the board's:
 - **Out-of-scope blocker** (ruling 5) — a blocked card names its blocker by
   title, read from the whole tree, not from its own level.
 - **Engine disagreement** (ruling 6) — a `ready` row with a blocker its edge's
-  `satisfied_by` does not accept keeps the engine's word and gains one line:
+  `satisfied_by` does not accept keeps the recorded state and gains one line:
   `Engine defect: recorded ready, but <title> is set to <state>.` A blocker the edge
   accepts (`failed`, `skipped`) is no disagreement, and an edge that did not
   carry `satisfied_by` cannot accuse the engine. The board never re-derives the
