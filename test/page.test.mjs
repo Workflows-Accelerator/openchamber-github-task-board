@@ -1123,7 +1123,8 @@ test(
     assert.equal(list.page, 'list');
     assert.equal(list.here, 'box');
     assert.equal(list.bar, null, 'the List prints its count once, not under the heading too');
-    assert.equal(list.progress, '0 of 3 done');
+    // The List draws every live row, so its line counts every live row.
+    assert.equal(list.progress, '1 of 5 done · 1 set aside · 4 archived');
 
     // ---- no errors on a page that works ------------------------------------
     assert.deepEqual(await page.evaluate('window.__pageErrors'), []);
@@ -4158,7 +4159,7 @@ test(
     assert.equal(leafSheet.labels.includes('Contains'), false, 'nothing to hold, no row');
     await page.evaluate(`document.querySelector('dialog.sheet[open]').close()`);
 
-    // ---- the List counts the same top level -------------------------------
+    // ---- the List counts every row it draws --------------------------------
     await page.navigate(stub.origin + '/list.html');
     await until(
       page,
@@ -4173,7 +4174,9 @@ test(
         activeTab: (document.querySelector('.view[aria-current="page"]') || {}).textContent || null,
       };
     })()`);
-    assert.equal(listView.progress, '1 of 3 done');
+    // The List draws four rows (three roots and the nested child), so its line
+    // and bar count four, not the Board's three cards.
+    assert.equal(listView.progress, '2 of 4 done');
     assert.equal(listView.parentCounts, '1 task · 1 done');
     assert.equal(listView.activeTab, 'List');
     // The List never repaints, so its static bar must carry the share itself.
@@ -4188,8 +4191,8 @@ test(
     })()`);
     assert.ok(listBar.track > 0, 'the List track has width');
     assert.ok(
-      Math.abs(listBar.fill / listBar.track - 1 / 3) < 0.02,
-      'the List bar shows one of three, not a full track',
+      Math.abs(listBar.fill / listBar.track - 1 / 2) < 0.02,
+      'the List bar shows two of four, not a full track',
     );
 
     // ---- a lone container: its header counts the cards it draws -----------
@@ -4225,8 +4228,8 @@ test(
     assert.equal(boxView.level, '2 tasks');
     assert.equal(boxView.progress, '1 of 2 done');
 
-    // The List still names the whole subtree on the row, and counts the one
-    // top-level task in its line.
+    // The List still names the whole subtree on the row, and counts every row
+    // it draws in its line.
     await page.navigate(stub.origin + '/box-list.html');
     await until(
       page,
@@ -4240,11 +4243,11 @@ test(
         boxCounts: (row.querySelector('.row-count') || {}).textContent || null,
       };
     })()`);
-    assert.equal(boxList.progress, '0 of 1 done');
+    assert.equal(boxList.progress, '2 of 4 done');
     assert.equal(boxList.boxCounts, '3 tasks · 2 done');
 
-    // Without scripting the floor is the tree at its top level, so the static
-    // line must count that level, not the scope the script would open.
+    // Without scripting the floor draws the whole tree, so the static line
+    // counts every row it draws, not the scope the script would open.
     await page.navigate(stub.origin + '/box-plain.html');
     await until(
       page,
@@ -4259,7 +4262,7 @@ test(
       };
     })()`);
     assert.equal(boxFloor.topRows, 1);
-    assert.equal(boxFloor.progress, '0 of 1 done', 'the floor counts its top level');
+    assert.equal(boxFloor.progress, '2 of 4 done', 'the floor counts every row it draws');
     assert.equal(boxFloor.views, 'none');
 
     // ---- scripting off: no tab bar claiming a view ------------------------
@@ -4289,7 +4292,7 @@ test(
     assert.equal(floor.views, 'none', 'no tab bar claims the floor');
     assert.equal(floor.visibleCurrent, 0, 'no visible active tab');
     assert.equal(floor.tree, 'block', 'the full tree is the floor');
-    assert.equal(floor.progress, '1 of 3 done', 'the floor counts the same cards');
+    assert.equal(floor.progress, '2 of 4 done', 'the floor counts every row it draws');
     assert.equal(floor.maxlength, null, 'the field leaves length to the server');
 
     // ---- a native 250-character post reaches the server's own sentence -----
@@ -4310,6 +4313,231 @@ test(
       .filter((request) => request.method === 'POST' && request.path === '/api/tasks')
       .slice(-1)[0];
     assert.equal(sent.fields.title.length, 250, 'the whole title reached the server');
+
+    assert.deepEqual(await page.evaluate('window.__pageErrors'), []);
+    assert.deepEqual(page.exceptions, []);
+    assert.deepEqual(page.failedRequests, []);
+  },
+);
+
+// Round 28's rule: a view's printed denominator is the number of live rows it
+// actually paints. Counting a model field or another view's figure is how the
+// List came to print a top-level denominator over a tree it drew in full.
+async function assertCountMatchesPainted(page, rowSelector, label) {
+  const seen = await page.evaluate(`(function () {
+    var line = document.querySelector('.progress-line');
+    var printed = /^(\\d+) of (\\d+) done/.exec(line ? line.textContent : '');
+    var rows = Array.prototype.filter.call(
+      document.querySelectorAll(${JSON.stringify(rowSelector)}),
+      function (row) {
+        return row.getAttribute('data-archived-self') !== '1';
+      },
+    );
+    return {
+      printed: printed
+        ? { done: Number(printed[1]), total: Number(printed[2]) }
+        : null,
+      rows: rows.length,
+      done: rows.filter(function (row) {
+        return row.getAttribute('data-state') === 'done';
+      }).length,
+    };
+  })()`);
+  assert.ok(seen.printed, `${label}: a progress line is painted`);
+  assert.equal(
+    seen.printed.total,
+    seen.rows,
+    `${label}: denominator equals painted rows`,
+  );
+  assert.equal(
+    seen.printed.done,
+    seen.done,
+    `${label}: numerator equals painted done rows`,
+  );
+}
+
+test(
+  'round 28: every view prints the number of rows it paints',
+  { timeout: 120000 },
+  async (t) => {
+    requireObscura();
+    // One parent holding one child, plus one done sibling. The Board draws the
+    // two top-level cards; the List and the scriptless floor draw all three
+    // rows; opening the parent draws its one child.
+    const model = buildTree({
+      provenance: {
+        source_kind: 'fixture',
+        read_at: '2026-11-28T23:00:00Z',
+        engine_commit: 'round-28',
+        schema_revision: 8,
+        operations: ['task graph --json'],
+        port_only_steps: [],
+        unobserved_states: [],
+      },
+      project: { project_id: 'p', config_revision: 1, max_concurrency: 2 },
+      runners: [],
+      runners_available: false,
+      graph: {
+        nodes: [
+          { task_id: 'parent', node_key: 'parent', rest_state: 'draft', parent_task_id: null, title: 'Plan the trip' },
+          { task_id: 'child', node_key: 'parent/child', rest_state: 'ready', parent_task_id: 'parent', title: 'Book the train' },
+          { task_id: 'sibling', node_key: 'sibling', rest_state: 'done', parent_task_id: null, title: 'Pack the bags' },
+        ],
+        edges: [],
+      },
+      statuses: [
+        { task_id: 'parent', rest_state: 'draft', phase: null, wait: null, hold: null, handoff_revision: 1, title: 'Plan the trip' },
+        { task_id: 'child', rest_state: 'ready', phase: null, wait: null, hold: null, handoff_revision: 1, title: 'Book the train' },
+        { task_id: 'sibling', rest_state: 'done', phase: 'ended', wait: null, hold: null, handoff_revision: 1, title: 'Pack the bags' },
+      ],
+      tree_key: 'tree',
+      root_task_id: null,
+    });
+
+    const stub = await startBoardStub({
+      render: ({ notice, refusal, pathname }) =>
+        pathname === '/plain.html'
+          ? withoutScripts(renderBoardPage(model, { served: true, notice, refusal }))
+          : pathname === '/list.html'
+            ? renderListPage(model, { served: true, notice, refusal })
+            : renderBoardPage(model, { served: true, notice, refusal }),
+    });
+
+    const port = await freePort();
+    const server = spawn(
+      'obscura',
+      ['serve', '--port', String(port), '--allow-private-network'],
+      { stdio: 'ignore' },
+    );
+    let browser;
+    t.after(async () => {
+      browser?.close();
+      server.kill('SIGTERM');
+      await stub.close();
+    });
+
+    const version = await waitForJson(`http://127.0.0.1:${port}/json/version`);
+    browser = connect(version.webSocketDebuggerUrl);
+    await browser.open;
+    const page = await openPage(browser, stub.origin + '/');
+    await page.navigate(stub.origin + '/');
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+
+    // ---- Board at All tasks: two cards, 1 of 2, lanes 1 + 1 -----------------
+    await until(
+      page,
+      "document.querySelector('#board-root .card[data-task=\"sibling\"]') !== null",
+      'the Board draws the two top-level cards',
+    );
+    const all = await page.evaluate(`(function () {
+      return {
+        cards: document.querySelectorAll('#board-root .card').length,
+        level: document.querySelector('#board-root .level').textContent,
+        progress: document.querySelector('.progress-line').textContent,
+        lanes: Array.prototype.map.call(
+          document.querySelectorAll('#board-root .lane .lane-count'),
+          function (count) { return count.textContent; },
+        ),
+      };
+    })()`);
+    assert.equal(all.cards, 2);
+    assert.equal(all.level, '2 tasks');
+    assert.equal(all.progress, '1 of 2 done');
+    assert.deepEqual(all.lanes, ['1', '1'], 'the lanes sum to the two cards');
+    await assertCountMatchesPainted(page, '#board-root .card', 'Board All tasks');
+
+    // ---- List: three rows, 1 of 3, bar a third ------------------------------
+    await page.navigate(stub.origin + '/list.html');
+    await until(
+      page,
+      "document.querySelectorAll('li[data-task]').length === 3",
+      'the List draws all three rows',
+    );
+    const list = await page.evaluate(`(function () {
+      var fill = document.querySelector('.progress-fill');
+      var track = document.querySelector('.progress-track');
+      return {
+        rows: document.querySelectorAll('li[data-task]').length,
+        progress: document.querySelector('.progress-line').textContent,
+        fill: parseFloat(getComputedStyle(fill).width),
+        track: parseFloat(getComputedStyle(track).width),
+      };
+    })()`);
+    assert.equal(list.rows, 3);
+    assert.equal(list.progress, '1 of 3 done');
+    assert.ok(list.track > 0, 'the List track has width');
+    assert.ok(
+      Math.abs(list.fill / list.track - 1 / 3) < 0.02,
+      'the List bar shows one of three',
+    );
+    await assertCountMatchesPainted(page, 'li[data-task]', 'List');
+
+    // ---- scriptless: three rows, 1 of 3 ------------------------------------
+    await page.navigate(stub.origin + '/plain.html');
+    await until(
+      page,
+      "document.querySelector('#tree-source') !== null",
+      'the scriptless floor loads',
+    );
+    const floor = await page.evaluate(`(function () {
+      return {
+        rows: document.querySelectorAll('#tree-source li[data-task]').length,
+        progress: document.querySelector('.progress-line').textContent,
+      };
+    })()`);
+    assert.equal(floor.rows, 3);
+    assert.equal(floor.progress, '1 of 3 done');
+    await assertCountMatchesPainted(page, '#tree-source li[data-task]', 'scriptless Board');
+
+    // ---- inside the parent: one card, 0 of 1 --------------------------------
+    await page.navigate(stub.origin + '/#board/parent');
+    await until(
+      page,
+      "document.querySelector('#board-root .card[data-task=\"child\"]') !== null",
+      'the parent scope draws its one child',
+    );
+    const parent = await page.evaluate(`(function () {
+      return {
+        heading: document.querySelector('#board-root .scope-head h1').textContent,
+        cards: document.querySelectorAll('#board-root .card').length,
+        chip: document.querySelector('#board-root .scope-head .chip').textContent,
+        level: document.querySelector('#board-root .level').textContent,
+        progress: document.querySelector('.progress-line').textContent,
+      };
+    })()`);
+    assert.equal(parent.heading, 'Plan the trip');
+    assert.equal(parent.cards, 1);
+    assert.equal(parent.chip, '1 task · 0 done');
+    assert.equal(parent.level, '1 task');
+    assert.equal(parent.progress, '0 of 1 done');
+    await assertCountMatchesPainted(page, '#board-root .card', 'parent scope');
+
+    // The parent's Contains row still describes its children, not the level.
+    await page.evaluate(
+      `document.querySelector('#board-root .scope-head .details').click()`,
+    );
+    await until(
+      page,
+      "document.querySelector('dialog.sheet[open]') !== null",
+      'the parent sheet opens',
+    );
+    const sheet = await page.evaluate(`(function () {
+      var facts = {};
+      document
+        .querySelectorAll('dialog.sheet[open] .facts-primary dt')
+        .forEach(function (dt) {
+          facts[dt.textContent] = dt.nextElementSibling
+            ? dt.nextElementSibling.textContent
+            : null;
+        });
+      return facts;
+    })()`);
+    assert.equal(sheet.Contains, '1 task · 0 done');
 
     assert.deepEqual(await page.evaluate('window.__pageErrors'), []);
     assert.deepEqual(page.exceptions, []);

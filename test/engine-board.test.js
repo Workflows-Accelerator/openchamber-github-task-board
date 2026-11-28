@@ -963,8 +963,7 @@ test('containment is the rollup over children on a three-level tree', () => {
     done: 0,
     archived: 0,
   });
-  // The served count is the page's top level: one card. The inline script
-  // repaints it for the scope the Board opens; the page test measures that.
+  // `progress` is one level by contract; the top level holds the one root.
   assert.deepEqual(progress(model.roots), {
     done: 0,
     failed: 0,
@@ -973,8 +972,11 @@ test('containment is the rollup over children on a three-level tree', () => {
     total: 1,
     archived: 0,
   });
+  // The shipped page's static line counts every live row it carries, which is
+  // what the List and the scriptless floor draw. The Board's script repaints
+  // it for the scope it shows; the page test measures that painted line.
   const html = renderBoardPage(model);
-  assert.ok(html.includes('<strong>0 of 1</strong> done'));
+  assert.ok(html.includes('<strong>1 of 4</strong> done'));
   assert.ok(html.includes('1 task · 1 done'));
   // The container's own count is its whole subtree, for its card one level up.
   // The scope header gets a different figure: the level it actually draws.
@@ -1891,9 +1893,9 @@ test('archived rows stay in the tree, labelled, and out of the live count', () =
   assert.equal(model.roots[0].archived_at, null);
   assert.equal(model.roots[0].children[0].archived_at, archivedAt);
 
-  // Never `of N`: archived work is named beside the live count. The two
-  // top-level cards are the denominator; the archived child is the container's
-  // own count, not a third card.
+  // Never `of N` in the denominator: archived work is named beside the live
+  // count. At the top level one live row and one archived row are what the
+  // board holds; the page line below counts every live row it draws.
   assert.deepEqual(progress(model.roots), {
     done: 1,
     failed: 0,
@@ -1911,7 +1913,9 @@ test('archived rows stay in the tree, labelled, and out of the live count', () =
   });
 
   const html = renderBoardPage(model);
-  assert.ok(html.includes('1 of 1</strong> done'));
+  // Two live rows are drawn (alpha, alpha/live), one is done; the two archived
+  // rows are named beside the denominator, never inside it.
+  assert.ok(html.includes('1 of 2</strong> done · 2 archived'));
   assert.ok(html.includes('· 1 archived'));
   assert.ok(html.includes('1 task · 0 done · 1 archived'));
   assert.ok(html.includes('data-tree-state="archived"'));
@@ -1942,7 +1946,7 @@ test('a tree with only archived rows says no live tasks, not no tasks', () => {
     total: 0,
     archived: 1,
   });
-  // The List draws every level, so its one count line is the top level's.
+  // The List draws every live row, so its one count line counts them all.
   const text = paintedText(renderListPage(model));
   assert.ok(text.includes('No live tasks'));
   assert.ok(text.includes('· 1 archived'));
@@ -3352,15 +3356,13 @@ test('round 27 defect 1: the denominator is the cards a person can see', () => {
     total: 3,
     archived: 0,
   });
+  // The static page counts every live row it carries (four here: three cards
+  // and the nested child), because the List and the scriptless floor draw all
+  // four. The Board's script repaints the line to the three cards it shows;
+  // the page test measures that painted line.
   const html = renderBoardPage(model);
-  assert.ok(
-    html.includes('<strong>1 of 3</strong> done'),
-    'the progress denominator is the same three cards',
-  );
-  // The level line is built by the inline script from the same root rows; the
-  // page test measures the painted header.
-  assert.equal(model.roots.length, 3, 'the header level has three cards');
-  assert.equal(html.includes('1 of 4'), false, 'the nested child is not a fourth card');
+  assert.ok(html.includes('<strong>2 of 4</strong> done'));
+  assert.equal(model.roots.length, 3, 'the Board level has three cards');
   const plan = lanePlan(model.roots);
   const laneSum = plan.lanes.reduce((sum, lane) => sum + lane.cards.length, 0);
   assert.equal(laneSum, 3, 'the lanes hold the same three cards');

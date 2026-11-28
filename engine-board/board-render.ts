@@ -3173,10 +3173,10 @@ function shell(
     refusal?: string;
   },
 ): string {
-  // The served count is the page's top level, which is the tree the scriptless
-  // floor draws. The Board's inline script repaints it for the scope it opens,
-  // so a lone container's children are counted once the cards are on screen.
-  const progressRows = model.roots;
+  // The static line counts every row the page carries: the List draws all of
+  // them, and the scriptless Board floor draws all of them. The Board's inline
+  // script repaints the line for the scope it actually shows.
+  const progressRows = flattenTree(model.roots);
   const { done, total } = progress(progressRows);
   const pct = total === 0 ? 0 : Math.round((done / total) * 100);
   const served = options.served === true;

@@ -114,10 +114,12 @@ The model and the page use INTERFACE §2's words, not the board's:
 ## What the board states
 
 - **Progress** (ruling 1) — one thin bar and `N of M done` on both views, over
-  the live cards at the level the page counts: the Board counts the scope it is
-  showing, the List and the scriptless floor count the top level. Nested work
-  stays on its parent's card, never in a second denominator. Archived rows
-  never enter `M`; they are named beside it
+  the live rows each view draws: the Board counts the cards of the scope it is
+  showing, the List and the scriptless floor count every live row they draw.
+  The Board reaches a sub-task only by opening its parent, so its `All tasks`
+  card count never includes one; the List draws every row and counts them all.
+  On the Board, nested work stays inside its parent's scope, never in the
+  level's count. Archived rows never enter `M`; they are named beside it
   (`1 of 7 done · 2 skipped · 4 archived`). A settled state that is not `done`
   (`failed`, `cancelled`, `skipped`) is named in lane order instead of being
   absorbed into the numerator: the board does not call a failure or a skip
@@ -127,8 +129,8 @@ The model and the page use INTERFACE §2's words, not the board's:
 - **Every count names a class and a scope** — the level line counts the cards
   drawn there and names archived work beside them (`4 tasks · 2 archived`); the
   scope header chip names the live share (`2 tasks · 1 done · 2 archived`). The
-  progress line counts the level the page shows, and its accessible label says
-  so.
+  progress line counts exactly the rows or cards the view paints, and its
+  accessible label says so.
 - **A container's facts** — the counts line on a container (`Contains: 2 tasks ·
   1 done · 2 archived`) is a button that opens the row's own panel; the title
   still enters the scope, and a leaf title still opens its panel. An
