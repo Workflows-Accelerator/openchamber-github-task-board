@@ -3983,13 +3983,53 @@ test(
       root_task_id: null,
     });
 
+    // A lone container with a grandchild: the Board opens inside it, so its
+    // header must count the two cards it draws, not the three tasks below.
+    const boxModel = buildTree({
+      provenance: {
+        source_kind: 'fixture',
+        read_at: '2026-11-28T21:00:00Z',
+        engine_commit: 'round-27',
+        schema_revision: 8,
+        operations: ['task graph --json'],
+        port_only_steps: [],
+        unobserved_states: [],
+      },
+      project: { project_id: 'p', config_revision: 1, max_concurrency: 2 },
+      runners: [],
+      runners_available: false,
+      graph: {
+        nodes: [
+          { task_id: 'box', node_key: 'box', rest_state: 'ready', parent_task_id: null, title: 'Box of work' },
+          { task_id: 'a', node_key: 'box/a', rest_state: 'ready', parent_task_id: 'box', title: 'Alpha' },
+          { task_id: 'g', node_key: 'box/a/gamma', rest_state: 'done', parent_task_id: 'a', title: 'Gamma' },
+          { task_id: 'b', node_key: 'box/b', rest_state: 'done', parent_task_id: 'box', title: 'Beta' },
+        ],
+        edges: [],
+      },
+      statuses: [
+        { task_id: 'box', rest_state: 'ready', phase: null, wait: null, hold: null, handoff_revision: 1, title: 'Box of work' },
+        { task_id: 'a', rest_state: 'ready', phase: null, wait: null, hold: null, handoff_revision: 1, title: 'Alpha' },
+        { task_id: 'g', rest_state: 'done', phase: 'ended', wait: null, hold: null, handoff_revision: 1, title: 'Gamma' },
+        { task_id: 'b', rest_state: 'done', phase: 'ended', wait: null, hold: null, handoff_revision: 1, title: 'Beta' },
+      ],
+      tree_key: 'tree',
+      root_task_id: null,
+    });
+
     const stub = await startBoardStub({
       render: ({ notice, refusal, pathname }) =>
         pathname === '/plain.html'
           ? withoutScripts(renderBoardPage(model, { served: true, notice, refusal }))
-          : pathname === '/list.html'
-            ? renderListPage(model, { served: true, notice, refusal })
-            : renderBoardPage(model, { served: true, notice, refusal }),
+          : pathname === '/box-plain.html'
+            ? withoutScripts(renderBoardPage(boxModel, { served: true, notice, refusal }))
+            : pathname === '/box.html'
+              ? renderBoardPage(boxModel, { served: true, notice, refusal })
+              : pathname === '/box-list.html'
+                ? renderListPage(boxModel, { served: true, notice, refusal })
+                : pathname === '/list.html'
+                  ? renderListPage(model, { served: true, notice, refusal })
+                  : renderBoardPage(model, { served: true, notice, refusal }),
     });
 
     const port = await freePort();
@@ -4136,6 +4176,76 @@ test(
     assert.equal(listView.progress, '1 of 3 done');
     assert.equal(listView.parentCounts, '1 task · 1 done');
     assert.equal(listView.activeTab, 'List');
+
+    // ---- a lone container: its header counts the cards it draws -----------
+    await page.navigate(stub.origin + '/box.html');
+    await until(
+      page,
+      "document.querySelector('#board-root .scope-head .chip') !== null",
+      'the lone container opens on its two children',
+    );
+    const boxView = await page.evaluate(`(function () {
+      var cards = Array.prototype.slice.call(
+        document.querySelectorAll('#board-root .card'),
+      );
+      var laneCards = Array.prototype.slice.call(
+        document.querySelectorAll('#board-root .lane .card'),
+      );
+      return {
+        heading: document.querySelector('#board-root .scope-head h1').textContent,
+        chip: document.querySelector('#board-root .scope-head .chip').textContent,
+        level: document.querySelector('#board-root .level').textContent,
+        progress: document.querySelector('.progress-line').textContent,
+        cards: cards.length,
+        laneSum: laneCards.length,
+      };
+    })()`);
+    assert.equal(boxView.heading, 'Box of work');
+    assert.equal(boxView.cards, 2);
+    assert.equal(boxView.laneSum, 2, 'the lanes sum to the same two');
+    // Gamma is one level further down and belongs to Alpha's card. The header,
+    // the level line and the progress line print one denominator, not two.
+    assert.equal(boxView.chip, '2 tasks · 1 done');
+    assert.notEqual(boxView.chip, '3 tasks · 2 done');
+    assert.equal(boxView.level, '2 tasks');
+    assert.equal(boxView.progress, '1 of 2 done');
+
+    // The List still names the whole subtree on the row, and counts the one
+    // top-level task in its line.
+    await page.navigate(stub.origin + '/box-list.html');
+    await until(
+      page,
+      "document.querySelector('li[data-key=\"box\"]') !== null",
+      'the lone container appears in the List',
+    );
+    const boxList = await page.evaluate(`(function () {
+      var row = document.querySelector('li[data-key="box"]');
+      return {
+        progress: document.querySelector('.progress-line').textContent,
+        boxCounts: (row.querySelector('.row-count') || {}).textContent || null,
+      };
+    })()`);
+    assert.equal(boxList.progress, '0 of 1 done');
+    assert.equal(boxList.boxCounts, '3 tasks · 2 done');
+
+    // Without scripting the floor is the tree at its top level, so the static
+    // line must count that level, not the scope the script would open.
+    await page.navigate(stub.origin + '/box-plain.html');
+    await until(
+      page,
+      "document.querySelector('#tree-source') !== null",
+      'the lone container floor loads',
+    );
+    const boxFloor = await page.evaluate(`(function () {
+      return {
+        topRows: document.querySelectorAll('#tree-source ul.tree > li').length,
+        progress: document.querySelector('.progress-line').textContent,
+        views: getComputedStyle(document.querySelector('.views')).display,
+      };
+    })()`);
+    assert.equal(boxFloor.topRows, 1);
+    assert.equal(boxFloor.progress, '0 of 1 done', 'the floor counts its top level');
+    assert.equal(boxFloor.views, 'none');
 
     // ---- scripting off: no tab bar claiming a view ------------------------
     await page.navigate(stub.origin + '/plain.html');

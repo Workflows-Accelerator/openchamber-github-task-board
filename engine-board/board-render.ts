@@ -983,6 +983,10 @@ export function taskNoteHtml(taskId: string): string {
 export interface BoardScopeData {
   // Only the lanes that hold a task, in LANE_ORDER; an `unknown` lane is last.
   lanes: { lane: string; tasks: string[] }[];
+  // The count for the scope header. It is the level's own cards, not the
+  // scope row's whole subtree: a grandchild belongs to its parent's card, and
+  // must not reappear as a second denominator in the header.
+  counts: string;
   // Vocabulary lanes that hold nothing, stated once under the level.
   empty: number;
   // Ruling 3: the read's own edges whose two ends are both drawn in this
@@ -1044,11 +1048,17 @@ export function boardData(
     owner: TreeRow | null,
   ): void => {
     const plan = lanePlan(children);
+    const counts = progress(children);
     scopes[key] = {
       lanes: plan.lanes.map((lane) => ({
         lane: lane.lane,
         tasks: lane.cards.map((card) => card.task_id),
       })),
+      counts: containedText({
+        inside: counts.total,
+        done: counts.done,
+        archived: counts.archived,
+      }),
       empty: plan.empty,
       edges: levelEdges(children),
       details:
@@ -1171,7 +1181,7 @@ function listRow(
       ? ''
       : `<p class="card-defect"><span class="defect-kind">Engine defect</span>: recorded ready, but ${esc(
           titleOf(defectRow),
-        )} is ${esc(stateWord(defectRow.rest_state, defectRow.phase).toLowerCase())}.</p>`;
+        )} is set to ${esc(stateWord(defectRow.rest_state, defectRow.phase))}.</p>`;
   const missing =
     row.status_missing
       ? '<p class="card-defect">No status row came back for this task.</p>'
@@ -2326,11 +2336,13 @@ ${served ? AUTHORING_SCRIPT : ''}
       var scopeKey = scope.getAttribute('data-key');
       var scopePlan = SCOPES[scopeKey];
       var owner = scopePlan && scopePlan.details;
-      var ownerData = owner ? ROWS[owner.task] : null;
-      if (ownerData && ownerData.contained) {
+      // The header count is this level's cards, the same figure the level line
+      // and the progress line print. The scope row's whole subtree is what its
+      // card carries one level up, not a second denominator here.
+      if (cards.length > 0 && scopePlan && scopePlan.counts) {
         var chip = document.createElement('span');
         chip.className = 'chip';
-        chip.textContent = ownerData.contained;
+        chip.textContent = scopePlan.counts;
         side.appendChild(chip);
       }
       if (owner) {
@@ -3161,13 +3173,10 @@ function shell(
     refusal?: string;
   },
 ): string {
-  // The Board opens on one scope, so its progress counts that level's cards.
-  // The List draws every level, so its denominator is the top level.
-  const defaultRow =
-    options.view === 'board'
-      ? findRowByKey(model.roots, options.defaultKey)
-      : null;
-  const progressRows = defaultRow === null ? model.roots : defaultRow.children;
+  // The served count is the page's top level, which is the tree the scriptless
+  // floor draws. The Board's inline script repaints it for the scope it opens,
+  // so a lone container's children are counted once the cards are on screen.
+  const progressRows = model.roots;
   const { done, total } = progress(progressRows);
   const pct = total === 0 ? 0 : Math.round((done / total) * 100);
   const served = options.served === true;

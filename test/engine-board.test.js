@@ -963,8 +963,8 @@ test('containment is the rollup over children on a three-level tree', () => {
     done: 0,
     archived: 0,
   });
-  // The progress line counts the one card at this level; the three
-  // descendants are the container's own rollup, not a second denominator.
+  // The served count is the page's top level: one card. The inline script
+  // repaints it for the scope the Board opens; the page test measures that.
   assert.deepEqual(progress(model.roots), {
     done: 0,
     failed: 0,
@@ -973,13 +973,15 @@ test('containment is the rollup over children on a three-level tree', () => {
     total: 1,
     archived: 0,
   });
-  // The renderer prints the same numbers the rollup returns. A lone root opens
-  // on its own children, so the page counts those two cards.
   const html = renderBoardPage(model);
-  assert.ok(html.includes('<strong>0 of 2</strong> done'));
+  assert.ok(html.includes('<strong>0 of 1</strong> done'));
   assert.ok(html.includes('1 task · 1 done'));
-  assert.ok(html.includes('3 tasks · 1 done'));
-  // The panel's Contains field uses the same rollup, not the level's row count.
+  // The container's own count is its whole subtree, for its card one level up.
+  // The scope header gets a different figure: the level it actually draws.
+  const data = boardData(model);
+  assert.equal(data.rows.a.contained, '3 tasks · 1 done');
+  assert.equal(data.scopes.alpha.counts, '2 tasks · 0 done');
+  // The panel's Contains field uses the subtree rollup, not the level's count.
   assert.equal(
     detailFields(byKey.get('alpha'), model).find((field) => field.label === 'Contains')
       .value,
@@ -1185,10 +1187,49 @@ test('a ready card with an unsatisfied blocked_by carries the engine defect noti
 
   const html = renderBoardPage(model);
   assert.ok(html.includes('Engine defect'));
-  assert.ok(html.includes('recorded ready, but Check the unit tests is waiting'));
-  // The unfolded List uses the reader's lane word too; the engine's word lives
-  // in the data attributes and behind the panel's More.
+  assert.ok(
+    html.includes('recorded ready, but Check the unit tests is set to Waiting for someone'),
+  );
+  // The unfolded List and the sheet use the reader's lane word; the engine's
+  // own string stays in a data attribute, not in copy.
   assert.ok(html.includes('Can start now'));
+});
+
+test('the engine defect notice stays grammatical for every lane word', () => {
+  // "is <word>" broke as soon as the word was a clause ("is can start now").
+  // "is set to <word>" takes every lane label the page prints.
+  const cases = [
+    ['ready', 'Can start now'],
+    ['failed', 'Needs attention'],
+    ['blocked', 'Waiting for other work'],
+    ['draft', 'Not started'],
+    ['waiting', 'Waiting for someone'],
+    ['skipped', 'Set aside'],
+    ['cancelled', 'Set aside'],
+  ];
+  for (const [state, word] of cases) {
+    const model = buildTree(
+      snapshotOf({
+        nodes: [
+          node('a', 'alpha', 'ready', null, { title: 'Wire the read model' }),
+          node('b', 'beta', state, null, { title: 'The other task' }),
+        ],
+        edges: [
+          { from: 'b', to: 'a', kind: 'blocked_by', satisfied_by: ['done'] },
+        ],
+      }),
+    );
+    const html = renderBoardPage(model);
+    assert.ok(
+      html.includes(`recorded ready, but The other task is set to ${word}.`),
+      state,
+    );
+    assert.equal(
+      new RegExp(`is (can start now|needs attention|not started|waiting for other work)\\.`).test(html),
+      false,
+      state,
+    );
+  }
 });
 
 test('a blocker the edge accepts is not a disagreement, whatever its state', () => {
